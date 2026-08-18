@@ -1,0 +1,55 @@
+{
+  "id": "openclaw-tts-language-router",
+  "name": "OpenClaw TTS Language Router",
+  "description": "Routes final assistant-reply speech by locally detected language.",
+  "activation": {
+    "onStartup": true,
+    "onCapabilities": ["provider"]
+  },
+  "contracts": {
+    "speechProviders": ["tts-language-router"]
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["routes", "fallback"],
+    "properties": {
+      "routes": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["de", "en", "es", "zh"],
+        "properties": {
+          "de": {"$ref": "#/$defs/route"},
+          "en": {"$ref": "#/$defs/route"},
+          "es": {"$ref": "#/$defs/route"},
+          "zh": {"$ref": "#/$defs/route"},
+          "zh-CN": {"$ref": "#/$defs/route"},
+          "zh-TW": {"$ref": "#/$defs/route"}
+        }
+      },
+      "fallback": {"$ref": "#/$defs/route"},
+      "debug": {
+        "type": "boolean",
+        "default": false,
+        "description": "Log safe routing metadata only; never reply text or provider settings."
+      }
+    },
+    "$defs": {
+      "route": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["provider"],
+        "properties": {
+          "provider": {"type": "string", "minLength": 1},
+          "model": {"type": "string", "minLength": 1},
+          "voice": {"type": "string", "minLength": 1},
+          "overrides": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Non-secret, target-provider request overrides."
+          }
+        }
+      }
+    }
+  }
+}

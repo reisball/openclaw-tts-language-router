@@ -1,0 +1,27 @@
+import { describe, expect, it } from "vitest";
+
+import { detectReplyLanguage } from "../src/detect.js";
+
+describe("detectReplyLanguage", () => {
+  it("detects clear German, English, and Spanish text locally", () => {
+    expect(detectReplyLanguage("Dies ist eine klare deutsche Antwort und sie ist heute für dich.").language).toBe("de");
+    expect(detectReplyLanguage("This is a clear English response and it will help you today.").language).toBe("en");
+    expect(detectReplyLanguage("Esta es una respuesta clara en español y también es para ti hoy.").language).toBe("es");
+  });
+
+  it("detects simplified, traditional, and neutral Han before Latin classification", () => {
+    expect(detectReplyLanguage("这是一个清晰的中文回答，今天我们会继续。 ").language).toBe("zh-CN");
+    expect(detectReplyLanguage("這是一個清晰的中文回答，今天我們會繼續。 ").language).toBe("zh-TW");
+    expect(detectReplyLanguage("中文回答").language).toBe("zh");
+  });
+
+  it("ignores punctuation, emoji, URLs, Markdown, and code fences", () => {
+    const text = "## Hello! 👋 This is a clear English response for you. https://example.invalid/x\n```js\nconst ignored = true;\n```";
+    expect(detectReplyLanguage(text)).toMatchObject({ language: "en", category: "latin" });
+  });
+
+  it("refuses short and mixed Latin snippets", () => {
+    expect(detectReplyLanguage("Hello!")).toMatchObject({ category: "ambiguous" });
+    expect(detectReplyLanguage("Dies ist eine klare Antwort und the English response is clear today.").category).toBe("mixed");
+  });
+});
