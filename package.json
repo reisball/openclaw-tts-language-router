@@ -1,7 +1,7 @@
 {
   "name": "openclaw-tts-language-router",
   "version": "0.1.0",
-  "description": "Language-aware speech routing provider for OpenClaw 2026.8.1-beta.2",
+  "description": "Opt-in inbound-language reply guidance and final-reply speech routing for OpenClaw 2026.8.1-beta.2",
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",

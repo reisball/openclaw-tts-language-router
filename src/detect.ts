@@ -8,6 +8,10 @@ export interface DetectionResult {
   category: DetectionCategory;
 }
 
+export interface DetectionOptions {
+  minimumHanCharacters?: number;
+}
+
 const WORDS: Readonly<Record<"de" | "en" | "es", ReadonlySet<string>>> = {
   de: new Set(["der", "die", "das", "und", "ist", "ein", "eine", "mit", "nicht", "für", "auf", "wir", "ich", "sie", "dies", "diese", "diesen", "antwort", "danke", "bitte", "heute", "wird", "zum", "von", "im"]),
   en: new Set(["the", "and", "is", "are", "this", "that", "with", "for", "you", "your", "we", "our", "a", "an", "to", "of", "in", "on", "it", "will", "can", "please", "thank", "response", "today"]),
@@ -70,7 +74,7 @@ function detectLatin(tokens: string[]): DetectionResult {
  * A deliberately bounded local detector. It refuses one- and two-token Latin
  * snippets and near-ties, instead allowing the configured fallback to speak.
  */
-export function detectReplyLanguage(text: string): DetectionResult {
+function detectLanguage(text: string, options: DetectionOptions): DetectionResult {
   const normalized = spokenText(text).trim();
   // Japanese combines Kanji with Kana. It is intentionally unsupported in v1,
   // so Kana prevents a Kanji-only Chinese classification.
@@ -85,8 +89,23 @@ export function detectReplyLanguage(text: string): DetectionResult {
     // A small Han fragment (for example a quoted name) must not override a
     // clearly recognized supported Latin-language response.
     if (latin.language && hanCount / Math.max(1, hanCount + latinCount) <= 0.1) return latin;
+    if (hanCount < (options.minimumHanCharacters ?? 1)) return { confidence: 0, category: "ambiguous" };
     return han;
   }
 
   return latin;
+}
+
+/** Detects final assistant-reply text for output TTS routing. */
+export function detectReplyLanguage(text: string): DetectionResult {
+  return detectLanguage(text, { minimumHanCharacters: 1 });
+}
+
+/**
+ * Detects the current inbound prompt for response-language guidance. A single
+ * Han character is too little evidence for a model-control instruction, while
+ * the output router intentionally retains its established one-character route.
+ */
+export function detectInboundLanguage(text: string): DetectionResult {
+  return detectLanguage(text, { minimumHanCharacters: 2 });
 }

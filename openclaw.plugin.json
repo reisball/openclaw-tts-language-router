@@ -1,7 +1,7 @@
 {
   "id": "openclaw-tts-language-router",
   "name": "OpenClaw TTS Language Router",
-  "description": "Routes final assistant-reply speech by locally detected language.",
+  "description": "Optionally guides selected agent turns by inbound language and routes final assistant speech locally.",
   "activation": {
     "onStartup": true,
     "onCapabilities": ["provider"]
@@ -34,6 +34,27 @@
         }
       },
       "fallback": {"$ref": "#/$defs/route"},
+      "inboundLanguage": {
+        "type": "object",
+        "additionalProperties": false,
+        "default": {"enabled": false},
+        "description": "Optional response-language guidance for explicitly selected OpenClaw agent ids. Disabled by default.",
+        "properties": {
+          "enabled": {"type": "boolean", "default": false},
+          "agentIds": {
+            "type": "array",
+            "items": {"type": "string", "minLength": 1},
+            "uniqueItems": true,
+            "description": "Exact agent ids allowed to receive the current-turn response-language instruction."
+          }
+        },
+        "allOf": [
+          {
+            "if": {"properties": {"enabled": {"const": true}}, "required": ["enabled"]},
+            "then": {"required": ["agentIds"], "properties": {"agentIds": {"minItems": 1}}}
+          }
+        ]
+      },
       "debug": {
         "type": "boolean",
         "default": false,

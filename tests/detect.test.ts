@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { detectReplyLanguage } from "../src/detect.js";
+import { detectInboundLanguage, detectReplyLanguage } from "../src/detect.js";
 
 describe("detectReplyLanguage", () => {
   it("detects clear German, English, and Spanish text locally", () => {
@@ -37,5 +37,11 @@ describe("detectReplyLanguage", () => {
 
   it("treats Japanese Kana plus Kanji as unsupported rather than Chinese", () => {
     expect(detectReplyLanguage("これは日本語の回答です。漢字とかながあります。")).toMatchObject({ category: "unsupported" });
+  });
+
+  it("requires more evidence for an inbound Chinese reply instruction without changing output routing", () => {
+    expect(detectReplyLanguage("中").language).toBe("zh");
+    expect(detectInboundLanguage("中")).toMatchObject({ category: "ambiguous" });
+    expect(detectInboundLanguage("你好").language).toBe("zh");
   });
 });

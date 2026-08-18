@@ -1,9 +1,16 @@
 # OpenClaw TTS Language Router
 
-`openclaw-tts-language-router` is a speech provider plugin for **OpenClaw
-2026.8.1-beta.2 only**. It detects the language of the final text supplied for
-synthesis locally, then uses a router-owned OpenAI-compatible HTTP backend
-profile selected by language.
+`openclaw-tts-language-router` is a plugin for **OpenClaw 2026.8.1-beta.2
+only** with two independent layers:
+
+1. An optional inbound layer uses the current processed user prompt to add a
+   one-turn system-context instruction for explicitly selected agents.
+2. The speech provider always detects the *actual final assistant reply* and
+   selects its TTS backend/voice from that text.
+
+The second layer is enabled by selecting `tts-language-router`; the first is
+disabled by default. A model that does not follow an inbound instruction still
+gets a voice matching what it actually wrote.
 
 ## API decision
 
@@ -28,12 +35,21 @@ Install with the normal OpenClaw plugin flow and select `tts-language-router`:
     entries: {
       "openclaw-tts-language-router": {
         enabled: true,
+        // Required by OpenClaw for an external plugin that reads the prompt
+        // and appends one turn-scoped system context.
+        hooks: {
+          allowConversationAccess: true,
+          allowPromptInjection: true
+        },
         config: {
+          inboundLanguage: {
+            enabled: true,
+            agentIds: ["support-agent"]
+          },
           profiles: {
             multilingual: {
               kind: "openai-compatible",
-              endpoint: "https://api.example.com/v1/audio/speech",
-              apiKey: "${TTS_API_KEY}",
+              endpoint: "https://tts.example.invalid/v1/audio/speech",
               model: "multilingual-tts-v1",
               voice: "narrator",
               voiceNoteResponseFormat: "opus",
@@ -68,6 +84,34 @@ can set optional headers and request overrides, declares `streaming: true` to
 enable response streaming, and declares a PCM or μ-law telephony format plus
 sample rate to enable telephony.
 
+## Inbound response-language guidance
+
+Set `inboundLanguage.enabled: true` only with a non-empty `agentIds` allowlist.
+The public beta.2 hook provides `ctx.agentId`; an absent or nonmatching identity
+receives no instruction. There is deliberately no instance-wide fallback scope.
+With the default omitted/disabled configuration, the plugin registers only its
+existing TTS provider.
+
+For an allowed agent, `before_prompt_build` receives the current `prompt` after
+OpenClaw's media processing. Text turns use that current text; audio turns use
+the processed/transcribed text that OpenClaw puts in the prompt. The plugin does
+not inspect attachment data or trust STT/Whisper language metadata. It detects
+only that current prompt and returns the fixed, turn-scoped system instruction:
+
+```text
+Reply to the user's current message in German (de).
+```
+
+Only the selected fixed language name and code vary. User message content is
+never copied into the instruction. The hook returns `appendSystemContext`, the
+public beta.2 system/developer-equivalent, for that one model submission; it
+does not write session state, queue a next-turn injection, cache prompt text,
+or retain a language across turns or sessions.
+
+External plugins must also have the OpenClaw hook permissions in the example:
+`allowConversationAccess: true` and prompt mutation allowed. If the host blocks
+the hook, no inbound override is added; final-reply TTS routing remains intact.
+
 ## Detection and behavior
 
 Detection is local, bounded, and deterministic. Markdown noise, URLs,
@@ -80,6 +124,14 @@ original text is sent to synthesis unchanged.
 - A small Han fragment inside a clearly detected German, English, or Spanish
   reply does not override the dominant Latin language.
 - Short, low-confidence, mixed, and unsupported text select `fallback`.
+
+For inbound response-language guidance, those same short, ambiguous, mixed, or
+unsupported results produce **no override**. Japanese Kana (including
+Kana+Kanji) is unsupported and never treated as Chinese. A single Han
+character is also too short for an inbound override (two or more may be enough
+Chinese evidence); output TTS routing retains its existing Han behavior. No
+configured inbound fallback is provided, so uncertain input cannot silently
+change a reply's language.
 
 For audio files and voice notes, the router returns its own response bytes with
 the requested target’s format metadata. It requests Opus by default for voice
