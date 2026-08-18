@@ -15,6 +15,10 @@ describe("detectReplyLanguage", () => {
     expect(detectReplyLanguage("中文回答").language).toBe("zh");
   });
 
+  it("uses neutral zh for mixed Simplified and Traditional evidence", () => {
+    expect(detectReplyLanguage("这是繁體中文和简体中文混合的回答。")).toMatchObject({ language: "zh", category: "han" });
+  });
+
   it("ignores punctuation, emoji, URLs, Markdown, and code fences", () => {
     const text = "## Hello! 👋 This is a clear English response for you. https://example.invalid/x\n```js\nconst ignored = true;\n```";
     expect(detectReplyLanguage(text)).toMatchObject({ language: "en", category: "latin" });
@@ -23,5 +27,15 @@ describe("detectReplyLanguage", () => {
   it("refuses short and mixed Latin snippets", () => {
     expect(detectReplyLanguage("Hello!")).toMatchObject({ category: "ambiguous" });
     expect(detectReplyLanguage("Dies ist eine klare Antwort und the English response is clear today.").category).toBe("mixed");
+  });
+
+  it("does not let a tiny Han fragment override a dominant supported Latin reply", () => {
+    expect(detectReplyLanguage("This is a clear English response with one 中 character and it will help you today.").language).toBe("en");
+    expect(detectReplyLanguage("Dies ist eine klare deutsche Antwort mit einem 中 Zeichen und sie ist heute für dich.").language).toBe("de");
+    expect(detectReplyLanguage("Esta es una respuesta clara con un 中 carácter y también es para ti hoy.").language).toBe("es");
+  });
+
+  it("treats Japanese Kana plus Kanji as unsupported rather than Chinese", () => {
+    expect(detectReplyLanguage("これは日本語の回答です。漢字とかながあります。")).toMatchObject({ category: "unsupported" });
   });
 });

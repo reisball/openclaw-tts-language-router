@@ -1,6 +1,6 @@
 import type { RouteKey } from "./constants.js";
 
-export type DetectionCategory = "han" | "latin" | "ambiguous" | "empty" | "mixed";
+export type DetectionCategory = "han" | "latin" | "ambiguous" | "empty" | "mixed" | "unsupported";
 
 export interface DetectionResult {
   language?: RouteKey;
@@ -14,9 +14,11 @@ const WORDS: Readonly<Record<"de" | "en" | "es", ReadonlySet<string>>> = {
   es: new Set(["el", "la", "los", "las", "y", "es", "una", "un", "con", "para", "que", "por", "en", "de", "esta", "este", "respuesta", "gracias", "por", "favor", "hoy", "como", "también", "más"])
 };
 
-const TRADITIONAL_ONLY = /[體臺灣萬與為國學語龍門風雲聽說讀寫樂還這個們裡後]/u;
-const SIMPLIFIED_ONLY = /[体台湾万与为国学语龙门风云听说读写乐还这个们里后]/u;
+const TRADITIONAL_ONLY = /[體臺灣萬與為國學語龍門風雲聽說讀寫樂還這個們裡後]/gu;
+const SIMPLIFIED_ONLY = /[体台湾万与为国学语龙门风云听说读写乐还这个们里后]/gu;
 const HAN = /\p{Script=Han}/gu;
+const KANA = /[\p{Script=Hiragana}\p{Script=Katakana}]/u;
+const LATIN = /\p{Script=Latin}/gu;
 const URL = /https?:\/\/\S+/giu;
 const MARKDOWN_LINK_TARGET = /\]\([^)]*\)/gu;
 const CODE_FENCE = /```[\s\S]*?```/gu;
@@ -30,25 +32,25 @@ function spokenText(text: string): string {
     .replace(/[\p{Extended_Pictographic}\p{P}\p{S}\p{N}_]+/gu, " ");
 }
 
+function countMatches(text: string, expression: RegExp): number {
+  return [...text.matchAll(expression)].length;
+}
+
 function detectHan(text: string): DetectionResult | undefined {
   const hanCount = [...text.matchAll(HAN)].length;
   if (hanCount === 0) return undefined;
 
-  if (TRADITIONAL_ONLY.test(text)) return { language: "zh-TW", confidence: 0.99, category: "han" };
-  if (SIMPLIFIED_ONLY.test(text)) return { language: "zh-CN", confidence: 0.99, category: "han" };
+  const traditionalCount = countMatches(text, TRADITIONAL_ONLY);
+  const simplifiedCount = countMatches(text, SIMPLIFIED_ONLY);
+  // Evidence from both writing systems is intentionally neutral: no regex
+  // ordering can turn mixed Chinese content into a regional assertion.
+  if (traditionalCount > 0 && simplifiedCount > 0) return { language: "zh", confidence: 0.9, category: "han" };
+  if (traditionalCount > 0) return { language: "zh-TW", confidence: 0.99, category: "han" };
+  if (simplifiedCount > 0) return { language: "zh-CN", confidence: 0.99, category: "han" };
   return { language: "zh", confidence: Math.min(0.98, 0.8 + hanCount / 100), category: "han" };
 }
 
-/**
- * A deliberately bounded local detector. It refuses one- and two-token Latin
- * snippets and near-ties, instead allowing the configured fallback to speak.
- */
-export function detectReplyLanguage(text: string): DetectionResult {
-  const normalized = spokenText(text).trim();
-  const han = detectHan(normalized);
-  if (han) return han;
-
-  const tokens = normalized.toLocaleLowerCase("und").match(/\p{L}+/gu) ?? [];
+function detectLatin(tokens: string[]): DetectionResult {
   if (tokens.length < 3) return { confidence: 0, category: tokens.length === 0 ? "empty" : "ambiguous" };
 
   const scores = (Object.keys(WORDS) as Array<keyof typeof WORDS>).map((language) => ({
@@ -60,9 +62,31 @@ export function detectReplyLanguage(text: string): DetectionResult {
   if (!best || !second || best.score < 3) return { confidence: 0, category: "ambiguous" };
 
   const confidence = best.score / Math.max(tokens.length, 1);
-  if (second.score > 0 && second.score / best.score >= 0.7) {
-    return { confidence, category: "mixed" };
+  if (second.score > 0 && second.score / best.score >= 0.7) return { confidence, category: "mixed" };
+  return { language: best.language, confidence, category: "latin" };
+}
+
+/**
+ * A deliberately bounded local detector. It refuses one- and two-token Latin
+ * snippets and near-ties, instead allowing the configured fallback to speak.
+ */
+export function detectReplyLanguage(text: string): DetectionResult {
+  const normalized = spokenText(text).trim();
+  // Japanese combines Kanji with Kana. It is intentionally unsupported in v1,
+  // so Kana prevents a Kanji-only Chinese classification.
+  if (KANA.test(normalized)) return { confidence: 0, category: "unsupported" };
+
+  const tokens = normalized.toLocaleLowerCase("und").match(/\p{L}+/gu) ?? [];
+  const latin = detectLatin(tokens);
+  const han = detectHan(normalized);
+  if (han) {
+    const hanCount = countMatches(normalized, HAN);
+    const latinCount = countMatches(normalized, LATIN);
+    // A small Han fragment (for example a quoted name) must not override a
+    // clearly recognized supported Latin-language response.
+    if (latin.language && hanCount / Math.max(1, hanCount + latinCount) <= 0.1) return latin;
+    return han;
   }
 
-  return { language: best.language, confidence, category: "latin" };
+  return latin;
 }

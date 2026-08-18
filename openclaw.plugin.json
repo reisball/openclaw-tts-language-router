@@ -12,8 +12,14 @@
   "configSchema": {
     "type": "object",
     "additionalProperties": false,
-    "required": ["routes", "fallback"],
+    "required": ["profiles", "routes", "fallback"],
     "properties": {
+      "profiles": {
+        "type": "object",
+        "minProperties": 1,
+        "additionalProperties": {"$ref": "#/$defs/profile"},
+        "description": "Router-owned OpenAI-compatible HTTP backend profiles. Keep credentials here once, not in routes."
+      },
       "routes": {
         "type": "object",
         "additionalProperties": false,
@@ -38,16 +44,43 @@
       "route": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["provider"],
+        "required": ["profile"],
         "properties": {
-          "provider": {"type": "string", "minLength": 1},
+          "profile": {"type": "string", "minLength": 1},
           "model": {"type": "string", "minLength": 1},
           "voice": {"type": "string", "minLength": 1},
           "overrides": {
             "type": "object",
             "additionalProperties": true,
-            "description": "Non-secret, target-provider request overrides."
+            "description": "Non-secret backend request overrides."
           }
+        }
+      }
+      ,
+      "profile": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "endpoint", "model", "voice"],
+        "properties": {
+          "kind": {"const": "openai-compatible"},
+          "endpoint": {"type": "string", "format": "uri", "description": "Full OpenAI-compatible /audio/speech endpoint."},
+          "apiKey": {"type": "string", "description": "Optional backend credential; reference an environment variable where supported."},
+          "headers": {"type": "object", "additionalProperties": {"type": "string"}},
+          "model": {"type": "string", "minLength": 1},
+          "voice": {"type": "string", "minLength": 1},
+          "responseFormat": {"enum": ["mp3", "opus", "wav", "aac", "flac", "pcm", "ulaw"]},
+          "voiceNoteResponseFormat": {"enum": ["mp3", "opus", "wav", "aac", "flac", "pcm", "ulaw"]},
+          "streaming": {"type": "boolean", "default": false},
+          "telephony": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["responseFormat", "sampleRate"],
+            "properties": {
+              "responseFormat": {"enum": ["pcm", "ulaw"]},
+              "sampleRate": {"type": "integer", "minimum": 1}
+            }
+          },
+          "overrides": {"type": "object", "additionalProperties": true}
         }
       }
     }

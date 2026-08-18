@@ -4,13 +4,33 @@ import type { RouteKey } from "./constants.js";
 export type UnknownRecord = Record<string, unknown>;
 
 export interface RouteConfig {
-  provider: string;
+  profile: string;
   model?: string;
   voice?: string;
   overrides?: UnknownRecord;
 }
 
+export type SpeechFormat = "mp3" | "opus" | "wav" | "aac" | "flac" | "pcm" | "ulaw";
+
+export interface BackendProfile {
+  kind: "openai-compatible";
+  endpoint: string;
+  apiKey?: string;
+  headers?: Record<string, string>;
+  model: string;
+  voice: string;
+  responseFormat?: SpeechFormat;
+  voiceNoteResponseFormat?: SpeechFormat;
+  streaming: boolean;
+  telephony?: {
+    responseFormat: "pcm" | "ulaw";
+    sampleRate: number;
+  };
+  overrides?: UnknownRecord;
+}
+
 export interface RouterConfig extends UnknownRecord {
+  profiles: Record<string, BackendProfile>;
   routes: Record<RouteKey, RouteConfig | undefined>;
   fallback: RouteConfig;
   debug: boolean;
@@ -34,8 +54,8 @@ function parseRoute(value: unknown, path: string): RouteConfig {
   const record = asRecord(value);
   if (!record) throw new Error(`${path} must be an object.`);
 
-  const provider = optionalNonEmptyString(record.provider, `${path}.provider`);
-  if (!provider) throw new Error(`${path}.provider is required.`);
+  const profile = optionalNonEmptyString(record.profile, `${path}.profile`);
+  if (!profile) throw new Error(`${path}.profile is required.`);
 
   const overrides = record.overrides === undefined ? undefined : asRecord(record.overrides);
   if (record.overrides !== undefined && !overrides) {
@@ -45,10 +65,75 @@ function parseRoute(value: unknown, path: string): RouteConfig {
   const model = optionalNonEmptyString(record.model, `${path}.model`);
   const voice = optionalNonEmptyString(record.voice, `${path}.voice`);
   return {
-    provider,
+    profile,
     ...(model ? { model } : {}),
     ...(voice ? { voice } : {}),
     ...(overrides ? { overrides: { ...overrides } } : {})
+  };
+}
+
+const FORMAT_NAMES = new Set<SpeechFormat>(["mp3", "opus", "wav", "aac", "flac", "pcm", "ulaw"]);
+
+function parseFormat(value: unknown, path: string): SpeechFormat | undefined {
+  const format = optionalNonEmptyString(value, path);
+  if (format && !FORMAT_NAMES.has(format as SpeechFormat)) {
+    throw new Error(`${path} must be one of: ${[...FORMAT_NAMES].join(", ")}.`);
+  }
+  return format as SpeechFormat | undefined;
+}
+
+function parseStringMap(value: unknown, path: string): Record<string, string> | undefined {
+  if (value === undefined) return undefined;
+  const record = asRecord(value);
+  if (!record || Object.values(record).some((item) => typeof item !== "string")) {
+    throw new Error(`${path} must be an object with string values.`);
+  }
+  return Object.fromEntries(Object.entries(record).map(([key, item]) => [key, item as string]));
+}
+
+function parseProfile(value: unknown, path: string): BackendProfile {
+  const record = asRecord(value);
+  if (!record) throw new Error(`${path} must be an object.`);
+  if (record.kind !== "openai-compatible") {
+    throw new Error(`${path}.kind must be "openai-compatible".`);
+  }
+  const endpoint = optionalNonEmptyString(record.endpoint, `${path}.endpoint`);
+  const model = optionalNonEmptyString(record.model, `${path}.model`);
+  const voice = optionalNonEmptyString(record.voice, `${path}.voice`);
+  if (!endpoint || !model || !voice) throw new Error(`${path} requires endpoint, model, and voice.`);
+  try {
+    const url = new URL(endpoint);
+    if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("bad protocol");
+  } catch {
+    throw new Error(`${path}.endpoint must be an absolute http(s) URL.`);
+  }
+  const apiKey = optionalNonEmptyString(record.apiKey, `${path}.apiKey`);
+  const headers = parseStringMap(record.headers, `${path}.headers`);
+  const profileOverrides = record.overrides === undefined ? undefined : asRecord(record.overrides);
+  if (record.overrides !== undefined && !profileOverrides) throw new Error(`${path}.overrides must be an object when provided.`);
+
+  const telephonyRecord = record.telephony === undefined ? undefined : asRecord(record.telephony);
+  if (record.telephony !== undefined && !telephonyRecord) throw new Error(`${path}.telephony must be an object when provided.`);
+  const telephonyFormat = telephonyRecord ? parseFormat(telephonyRecord.responseFormat, `${path}.telephony.responseFormat`) : undefined;
+  const sampleRate = telephonyRecord?.sampleRate;
+  if (telephonyRecord && (telephonyFormat !== "pcm" && telephonyFormat !== "ulaw" || typeof sampleRate !== "number" || !Number.isInteger(sampleRate) || sampleRate <= 0)) {
+    throw new Error(`${path}.telephony requires responseFormat "pcm" or "ulaw" and a positive integer sampleRate.`);
+  }
+
+  const responseFormat = parseFormat(record.responseFormat, `${path}.responseFormat`);
+  const voiceNoteResponseFormat = parseFormat(record.voiceNoteResponseFormat, `${path}.voiceNoteResponseFormat`);
+  return {
+    kind: "openai-compatible",
+    endpoint,
+    ...(apiKey ? { apiKey } : {}),
+    ...(headers ? { headers } : {}),
+    model,
+    voice,
+    ...(responseFormat ? { responseFormat } : {}),
+    ...(voiceNoteResponseFormat ? { voiceNoteResponseFormat } : {}),
+    streaming: record.streaming === true,
+    ...(telephonyRecord && telephonyFormat && typeof sampleRate === "number" ? { telephony: { responseFormat: telephonyFormat as "pcm" | "ulaw", sampleRate } } : {}),
+    ...(profileOverrides ? { overrides: { ...profileOverrides } } : {})
   };
 }
 
@@ -59,6 +144,9 @@ export function parseRouterConfig(value: unknown): RouterConfig {
 
   const routeRecord = asRecord(record.routes);
   if (!routeRecord) throw new Error("routes must be an object.");
+  const profileRecord = asRecord(record.profiles);
+  if (!profileRecord || Object.keys(profileRecord).length === 0) throw new Error("profiles must be a non-empty object.");
+  const profiles = Object.fromEntries(Object.entries(profileRecord).map(([id, profile]) => [id, parseProfile(profile, `profiles.${id}`)]));
 
   const routes: RouterConfig["routes"] = {
     de: parseRoute(routeRecord.de, "routes.de"),
@@ -74,6 +162,7 @@ export function parseRouterConfig(value: unknown): RouterConfig {
   }
 
   return {
+    profiles,
     routes,
     fallback: parseRoute(record.fallback, "fallback"),
     debug: record.debug === true
@@ -91,8 +180,9 @@ export function resolveRouterConfig(cfg: unknown, rawProviderConfig: unknown): R
   return parseRouterConfig(pluginConfig ?? rawProviderConfig);
 }
 
-export function routeOverrides(route: RouteConfig, requestOverrides: UnknownRecord | undefined): UnknownRecord {
+export function routeOverrides(profile: BackendProfile, route: RouteConfig, requestOverrides: UnknownRecord | undefined): UnknownRecord {
   return {
+    ...(profile.overrides ?? {}),
     ...(requestOverrides ?? {}),
     ...(route.overrides ?? {}),
     ...(route.model ? { model: route.model } : {}),

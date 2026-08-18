@@ -1,141 +1,140 @@
-import type { SpeechProviderPlugin } from "openclaw/plugin-sdk/core";
 import { describe, expect, it, vi } from "vitest";
 
-import { ROUTER_PROVIDER_ID } from "../src/constants.js";
+import type { FetchLike } from "../src/router.js";
 import { createLanguageRouterProvider } from "../src/router.js";
 
-const routes = (provider = "target"): Record<string, unknown> => ({
-  de: { provider },
-  en: { provider },
-  es: { provider },
-  zh: { provider },
-  "zh-CN": { provider: "china" },
-  "zh-TW": { provider: "taiwan" }
-});
+const endpoint = "https://speech.example.test/v1/audio/speech";
 
-function routerConfig(overrides: Record<string, unknown> = {}): Record<string, unknown> {
-  return { routes: routes(), fallback: { provider: "fallback" }, ...overrides };
-}
-
-function request(text: string, config = routerConfig(), target: "audio-file" | "voice-note" = "audio-file") {
+function profiles(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    text,
-    cfg: { tts: { providers: { target: { apiKey: "existing-target-secret" } } } },
-    providerConfig: config,
-    target,
-    timeoutMs: 1_000
+    default: {
+      kind: "openai-compatible",
+      endpoint,
+      apiKey: "test-profile-secret",
+      model: "public-model",
+      voice: "public-voice",
+      ...overrides
+    },
+    china: { kind: "openai-compatible", endpoint, model: "cn-model", voice: "cn-voice" },
+    taiwan: { kind: "openai-compatible", endpoint, model: "tw-model", voice: "tw-voice" },
+    fallback: { kind: "openai-compatible", endpoint, model: "fallback-model", voice: "fallback-voice" }
   };
 }
 
-function targetProvider(overrides: Partial<SpeechProviderPlugin> = {}): SpeechProviderPlugin {
+function routes(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    id: "target",
-    label: "Target",
-    isConfigured: () => true,
-    synthesize: async () => ({
-      audioBuffer: Buffer.from("audio"),
-      outputFormat: "ogg_opus",
-      fileExtension: "ogg",
-      voiceCompatible: true
-    }),
+    de: { profile: "default" },
+    en: { profile: "default" },
+    es: { profile: "default" },
+    zh: { profile: "default" },
+    "zh-CN": { profile: "china" },
+    "zh-TW": { profile: "taiwan" },
     ...overrides
   };
 }
 
-function createTestRouter(providers: Record<string, SpeechProviderPlugin>, debug?: (message: string) => void) {
-  return createLanguageRouterProvider({
-    getProvider: (id) => providers[id],
-    canonicalizeProviderId: (id) => id,
-    ...(debug ? { debug } : {})
-  });
+function routerConfig(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return { profiles: profiles(), routes: routes(), fallback: { profile: "fallback" }, ...overrides };
+}
+
+function request(text: string, config = routerConfig(), target: "audio-file" | "voice-note" = "audio-file") {
+  return { text, cfg: {}, providerConfig: config, target, timeoutMs: 1_000 };
+}
+
+function response(bytes = "audio", body: ReadableStream<Uint8Array> | null = new ReadableStream<Uint8Array>()): Awaited<ReturnType<FetchLike>> {
+  return {
+    ok: true,
+    status: 200,
+    body,
+    arrayBuffer: async () => Buffer.from(bytes).buffer.slice(Buffer.from(bytes).byteOffset, Buffer.from(bytes).byteOffset + Buffer.from(bytes).byteLength)
+  };
+}
+
+function createTestRouter(fetch: FetchLike, debug?: (message: string) => void) {
+  return createLanguageRouterProvider({ fetch, ...(debug ? { debug } : {}) });
 }
 
 describe("language router speech provider", () => {
-  it("looks up the selected provider and delegates existing target settings", async () => {
-    const synthesize = vi.fn(targetProvider().synthesize);
-    const router = createTestRouter({ target: targetProvider({ synthesize }) });
+  it("routes to a profile through an in-process OpenAI-compatible transport", async () => {
+    const fetch = vi.fn<FetchLike>().mockResolvedValue(response());
+    const router = createTestRouter(fetch);
 
     await router.synthesize(request("This is a clear English response and it will help you today."));
 
-    expect(synthesize).toHaveBeenCalledWith(expect.objectContaining({
-      target: "audio-file",
-      providerConfig: { apiKey: "existing-target-secret" }
-    }));
+    expect(fetch).toHaveBeenCalledWith(endpoint, expect.objectContaining({ method: "POST" }));
+    const body = JSON.parse(fetch.mock.calls[0]![1].body as string) as Record<string, unknown>;
+    expect(body).toMatchObject({ model: "public-model", voice: "public-voice", response_format: "mp3" });
+    expect(fetch.mock.calls[0]![1].headers).toMatchObject({ authorization: "Bearer test-profile-secret" });
   });
 
   it("maps explicit traditional Chinese locale routes and emits only safe debug metadata", async () => {
+    const fetch = vi.fn<FetchLike>().mockResolvedValue(response());
     const debug = vi.fn();
-    const taiwan = targetProvider({ id: "taiwan" });
-    const router = createTestRouter({ taiwan, target: targetProvider(), fallback: targetProvider({ id: "fallback" }) }, debug);
+    const router = createTestRouter(fetch, debug);
     const config = routerConfig({ debug: true });
 
     await router.synthesize(request("這是一個清晰的中文回答，今天我們會繼續。", config));
 
-    expect(debug).toHaveBeenCalledWith(expect.stringContaining("provider=taiwan"));
+    const body = JSON.parse(fetch.mock.calls[0]![1].body as string) as Record<string, unknown>;
+    expect(body.model).toBe("tw-model");
+    expect(debug).toHaveBeenCalledWith(expect.stringContaining("profile=taiwan"));
     expect(debug.mock.calls.join(" ")).not.toContain("這是一個");
-    expect(debug.mock.calls.join(" ")).not.toContain("existing-target-secret");
+    expect(debug.mock.calls.join(" ")).not.toContain("test-profile-secret");
   });
 
-  it("uses the explicit fallback for short ambiguous replies", async () => {
-    const fallbackSynthesize = vi.fn(targetProvider().synthesize);
-    const router = createTestRouter({
-      target: targetProvider(),
-      fallback: targetProvider({ id: "fallback", synthesize: fallbackSynthesize })
-    });
+  it("uses base zh instead of global fallback when locale-specific routes are absent", async () => {
+    const fetch = vi.fn<FetchLike>().mockResolvedValue(response());
+    const router = createTestRouter(fetch);
+    const config = routerConfig({ routes: routes({ "zh-CN": undefined, "zh-TW": undefined, zh: { profile: "default", model: "base-zh" } }) });
+
+    await router.synthesize(request("这是一个清晰的中文回答，今天我们会继续。", config));
+    expect(JSON.parse(fetch.mock.calls[0]![1].body as string).model).toBe("base-zh");
+    await router.synthesize(request("這是一個清晰的中文回答，今天我們會繼續。", config));
+    expect(JSON.parse(fetch.mock.calls[1]![1].body as string).model).toBe("base-zh");
+  });
+
+  it("uses the explicit fallback for short ambiguous replies and unknown profiles fail clearly", async () => {
+    const fetch = vi.fn<FetchLike>().mockResolvedValue(response());
+    const router = createTestRouter(fetch);
 
     await router.synthesize(request("OK"));
-
-    expect(fallbackSynthesize).toHaveBeenCalledOnce();
+    expect(JSON.parse(fetch.mock.calls[0]![1].body as string).model).toBe("fallback-model");
+    await expect(router.synthesize(request("This is a clear English response and it will help you today.", routerConfig({ routes: routes({ en: { profile: "missing" } }) })))).rejects.toThrow(/unknown backend profile/);
   });
 
-  it("rejects self-routing, unknown providers, and unconfigured selected providers", async () => {
-    const selfRouter = createTestRouter({ [ROUTER_PROVIDER_ID]: targetProvider({ id: ROUTER_PROVIDER_ID }) });
-    await expect(selfRouter.synthesize(request("This is a clear English response and it will help you today.", routerConfig({ routes: routes(ROUTER_PROVIDER_ID) })))).rejects.toThrow(/would recurse/);
+  it("does not retry another profile when the selected backend fails and keeps the error safe", async () => {
+    const fetch = vi.fn<FetchLike>().mockRejectedValue(new Error("private endpoint https://secret.invalid"));
+    const router = createTestRouter(fetch);
 
-    const unknownRouter = createTestRouter({});
-    await expect(unknownRouter.synthesize(request("This is a clear English response and it will help you today."))).rejects.toThrow(/unknown speech provider/);
-
-    const unconfiguredRouter = createTestRouter({ target: targetProvider({ isConfigured: () => false }) });
-    await expect(unconfiguredRouter.synthesize(request("This is a clear English response and it will help you today."))).rejects.toThrow(/not configured/);
+    await expect(router.synthesize(request("This is a clear English response and it will help you today."))).rejects.toThrow('Synthesis through backend profile "default" failed');
+    expect(fetch).toHaveBeenCalledOnce();
   });
 
-  it("does not fail over when the selected provider fails and keeps the error safe", async () => {
-    const fallback = vi.fn(targetProvider().synthesize);
-    const router = createTestRouter({
-      target: targetProvider({ synthesize: async () => { throw new Error("private endpoint https://secret.invalid"); } }),
-      fallback: targetProvider({ id: "fallback", synthesize: fallback })
-    });
+  it("preserves voice-note metadata and target semantics", async () => {
+    const fetch = vi.fn<FetchLike>().mockResolvedValue(response("opus"));
+    const router = createTestRouter(fetch);
+    const config = routerConfig({ profiles: profiles({ voiceNoteResponseFormat: "opus" }) });
 
-    await expect(router.synthesize(request("This is a clear English response and it will help you today."))).rejects.toThrow('Synthesis delegated to speech provider "target" failed');
-    expect(fallback).not.toHaveBeenCalled();
+    await expect(router.synthesize(request("This is a clear English response and it will help you today.", config, "voice-note"))).resolves.toMatchObject({ outputFormat: "opus", fileExtension: "opus", voiceCompatible: true });
+    expect(JSON.parse(fetch.mock.calls[0]![1].body as string).response_format).toBe("opus");
   });
 
-  it("preserves voice-note metadata and target unchanged", async () => {
-    const result = { audioBuffer: Buffer.from("opus"), outputFormat: "ogg_opus", fileExtension: "ogg", voiceCompatible: true };
-    const synthesize = vi.fn(async () => result);
-    const router = createTestRouter({ target: targetProvider({ synthesize }) });
+  it("streams only when the selected profile declares support", async () => {
+    const stream = new ReadableStream<Uint8Array>();
+    const fetch = vi.fn<FetchLike>().mockResolvedValue(response("audio", stream));
+    const router = createTestRouter(fetch);
+    const supported = routerConfig({ profiles: profiles({ streaming: true }) });
 
-    await expect(router.synthesize(request("This is a clear English response and it will help you today.", routerConfig(), "voice-note"))).resolves.toBe(result);
-    expect(synthesize).toHaveBeenCalledWith(expect.objectContaining({ target: "voice-note" }));
+    await expect(router.streamSynthesize!(request("This is a clear English response and it will help you today.", supported))).resolves.toMatchObject({ audioStream: stream });
+    await expect(router.streamSynthesize!(request("This is a clear English response and it will help you today."))).rejects.toThrow(/does not support streaming/);
   });
 
-  it("delegates streaming when supported and clearly rejects it when unavailable", async () => {
-    const streamResult = { audioStream: new ReadableStream<Uint8Array>(), outputFormat: "mp3", fileExtension: "mp3", voiceCompatible: false, release: async () => {} };
-    const streamSynthesize = vi.fn(async () => streamResult);
-    const supported = createTestRouter({ target: targetProvider({ streamSynthesize }) });
-    await expect(supported.streamSynthesize!(request("This is a clear English response and it will help you today."))).resolves.toBe(streamResult);
+  it("delegates configured telephony and rejects it when absent", async () => {
+    const fetch = vi.fn<FetchLike>().mockResolvedValue(response("pcm"));
+    const router = createTestRouter(fetch);
+    const configured = routerConfig({ profiles: profiles({ telephony: { responseFormat: "pcm", sampleRate: 8000 } }) });
 
-    const unsupported = createTestRouter({ target: targetProvider() });
-    await expect(unsupported.streamSynthesize!(request("This is a clear English response and it will help you today."))).rejects.toThrow(/does not support streaming/);
-  });
-
-  it("delegates telephony when supported and clearly rejects it when unavailable", async () => {
-    const telephonyResult = { audioBuffer: Buffer.from("pcm"), outputFormat: "pcm", sampleRate: 8_000 };
-    const synthesizeTelephony = vi.fn(async () => telephonyResult);
-    const supported = createTestRouter({ target: targetProvider({ synthesizeTelephony }) });
-    await expect(supported.synthesizeTelephony!(request("This is a clear English response and it will help you today."))).resolves.toBe(telephonyResult);
-
-    const unsupported = createTestRouter({ target: targetProvider() });
-    await expect(unsupported.synthesizeTelephony!(request("This is a clear English response and it will help you today."))).rejects.toThrow(/does not support telephony/);
+    await expect(router.synthesizeTelephony!(request("This is a clear English response and it will help you today.", configured))).resolves.toMatchObject({ outputFormat: "pcm", sampleRate: 8000 });
+    await expect(router.synthesizeTelephony!(request("This is a clear English response and it will help you today."))).rejects.toThrow(/does not support telephony/);
   });
 });
