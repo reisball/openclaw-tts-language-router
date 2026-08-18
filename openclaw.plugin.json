@@ -94,11 +94,11 @@
           "voiceNoteTranscode": {
             "type": "object",
             "additionalProperties": false,
-            "description": "Opt-in buffered FFmpeg conversion of voiceNoteResponseFormat source audio to Telegram-compatible Ogg/Opus. Requires system FFmpeg with libopus; streaming voice notes are unsupported when enabled.",
+            "description": "Opt-in buffered opusenc conversion of WAV source audio to Telegram-compatible Ogg/Opus. Requires system opus-tools; streaming voice notes are unsupported when enabled.",
             "required": ["outputFormat"],
             "properties": {
               "outputFormat": {"const": "opus", "description": "The only supported native Telegram voice-note output."},
-              "ffmpegPath": {"type": "string", "minLength": 1, "default": "ffmpeg", "description": "FFmpeg executable name or absolute path. Executed directly, never through a shell."},
+              "opusencPath": {"type": "string", "minLength": 1, "default": "opusenc", "description": "opusenc executable name or absolute path. Executed directly, never through a shell."},
               "bitrateKbps": {"type": "integer", "minimum": 6, "maximum": 128, "default": 32, "description": "Speech bitrate in kbit/s."}
             }
           },
@@ -117,7 +117,7 @@
         "allOf": [
           {
             "if": {"required": ["voiceNoteTranscode"]},
-            "then": {"required": ["voiceNoteResponseFormat"]}
+            "then": {"required": ["voiceNoteResponseFormat"], "properties": {"voiceNoteResponseFormat": {"const": "wav"}}}
           }
         ]
       }

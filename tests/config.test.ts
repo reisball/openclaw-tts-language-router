@@ -19,16 +19,18 @@ function config(profile: Record<string, unknown> = {}): Record<string, unknown> 
 }
 
 describe("voice-note transcode configuration", () => {
-  it("is opt-in and supplies conservative FFmpeg defaults", () => {
+  it("is opt-in and supplies conservative opusenc defaults", () => {
     expect(parseRouterConfig(config()).profiles.local!.voiceNoteTranscode).toBeUndefined();
-    expect(parseRouterConfig(config({ voiceNoteResponseFormat: "wav", voiceNoteTranscode: { outputFormat: "opus" } })).profiles.local!.voiceNoteTranscode).toEqual({ outputFormat: "opus", ffmpegPath: "ffmpeg", bitrateKbps: 32 });
+    expect(parseRouterConfig(config({ voiceNoteResponseFormat: "wav", voiceNoteTranscode: { outputFormat: "opus" } })).profiles.local!.voiceNoteTranscode).toEqual({ outputFormat: "opus", opusencPath: "opusenc", bitrateKbps: 32 });
   });
 
   it.each([
     [{ voiceNoteTranscode: { outputFormat: "opus" } }, /requires voiceNoteResponseFormat/],
+    [{ voiceNoteResponseFormat: "mp3", voiceNoteTranscode: { outputFormat: "opus" } }, /requires voiceNoteResponseFormat "wav"/],
     [{ voiceNoteResponseFormat: "wav", voiceNoteTranscode: { outputFormat: "wav" } }, /outputFormat must be "opus"/],
     [{ voiceNoteResponseFormat: "wav", voiceNoteTranscode: { outputFormat: "opus", bitrateKbps: 129 } }, /bitrateKbps/],
-    [{ voiceNoteResponseFormat: "wav", voiceNoteTranscode: { outputFormat: "opus", ffmpegPath: "" } }, /ffmpegPath/]
+    [{ voiceNoteResponseFormat: "wav", voiceNoteTranscode: { outputFormat: "opus", opusencPath: "" } }, /opusencPath/],
+    [{ voiceNoteResponseFormat: "wav", voiceNoteTranscode: { outputFormat: "opus", ffmpegPath: "/usr/bin/ffmpeg" } }, /unsupported property/]
   ])("rejects invalid contract %#", (profile, error) => {
     expect(() => parseRouterConfig(config(profile))).toThrow(error);
   });

@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { EventEmitter } from "node:events";
+import { writeFile } from "node:fs/promises";
 import { PassThrough } from "node:stream";
 
 import type { FetchLike } from "../src/router.js";
 import { createLanguageRouterProvider } from "../src/router.js";
-import type { FfmpegChild, SpawnFfmpeg } from "../src/transcode.js";
+import type { OpusencChild, SpawnOpusenc } from "../src/transcode.js";
 
 const endpoint = "https://speech.example.test/v1/audio/speech";
 
@@ -77,12 +78,14 @@ function wav(): Buffer {
   return result;
 }
 
-function successfulSpawn(): SpawnFfmpeg {
-  return vi.fn(() => {
-    const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), kill: vi.fn(() => true) });
-    queueMicrotask(() => { child.stdout.write(Buffer.concat([Buffer.from("OggS"), Buffer.alloc(24), Buffer.from("OpusHead")])); child.emit("close", 0); });
-    return child as unknown as FfmpegChild;
-  }) as unknown as SpawnFfmpeg;
+function successfulSpawn(): SpawnOpusenc {
+  return vi.fn((_command: string, args: readonly string[]) => {
+    const child = Object.assign(new EventEmitter(), { stderr: new PassThrough(), kill: vi.fn(() => true) });
+    queueMicrotask(() => {
+      void writeFile(args.at(-1)!, Buffer.concat([Buffer.from("OggS"), Buffer.alloc(24), Buffer.from("OpusHead")])).then(() => child.emit("close", 0));
+    });
+    return child as unknown as OpusencChild;
+  }) as unknown as SpawnOpusenc;
 }
 
 describe("language router speech provider", () => {
@@ -154,20 +157,20 @@ describe("language router speech provider", () => {
 
   it("requests WAV then returns native Opus metadata when buffered transcoding is opted in", async () => {
     const fetch = vi.fn<FetchLike>().mockResolvedValue(bodyResponse(wav()));
-    const spawnFfmpeg = successfulSpawn();
-    const router = createLanguageRouterProvider({ fetch, spawnFfmpeg });
+    const spawnOpusenc = successfulSpawn();
+    const router = createLanguageRouterProvider({ fetch, spawnOpusenc });
     const config = routerConfig({ profiles: profiles({ voiceNoteResponseFormat: "wav", voiceNoteTranscode: { outputFormat: "opus" } }) });
 
     const result = await router.synthesize(request("This is a clear English response and it will help you today.", config, "voice-note"));
     expect(JSON.parse(fetch.mock.calls[0]![1].body as string).response_format).toBe("wav");
     expect(result).toMatchObject({ outputFormat: "opus", fileExtension: ".opus", voiceCompatible: true });
-    expect(spawnFfmpeg).toHaveBeenCalledOnce();
+    expect(spawnOpusenc).toHaveBeenCalledOnce();
   });
 
   it("sanitizes buffered-transcode failures and rejects streaming voice-note transcodes", async () => {
     const fetch = vi.fn<FetchLike>().mockResolvedValue(bodyResponse(wav()));
-    const spawnFfmpeg = vi.fn(() => { throw new Error("/private/path https://secret.example test-key"); }) as unknown as SpawnFfmpeg;
-    const router = createLanguageRouterProvider({ fetch, spawnFfmpeg });
+    const spawnOpusenc = vi.fn(() => { throw new Error("/private/path https://secret.example test-key"); }) as unknown as SpawnOpusenc;
+    const router = createLanguageRouterProvider({ fetch, spawnOpusenc });
     const config = routerConfig({ profiles: profiles({ voiceNoteResponseFormat: "wav", voiceNoteTranscode: { outputFormat: "opus" }, streaming: true }) });
     const input = request("This is a clear English response and it will help you today.", config, "voice-note");
 

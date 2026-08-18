@@ -27,7 +27,7 @@ export type FetchLike = (input: string, init: RequestInit) => Promise<FetchRespo
 export interface RouterDependencies {
   fetch: FetchLike;
   debug?: (message: string) => void;
-  spawnFfmpeg?: Parameters<typeof transcodeVoiceNote>[2];
+  spawnOpusenc?: Parameters<typeof transcodeVoiceNote>[2];
 }
 
 interface ResolvedRoute {
@@ -148,11 +148,11 @@ export function createLanguageRouterProvider(dependencies: RouterDependencies): 
         const source = await readBoundedAudio(response.body, MAX_VOICE_NOTE_INPUT_BYTES, remainingTimeout(deadline));
         const transcode = selected.profile.voiceNoteTranscode!;
         const audioBuffer = await transcodeVoiceNote(source, {
-          ffmpegPath: transcode.ffmpegPath,
+          opusencPath: transcode.opusencPath,
           bitrateKbps: transcode.bitrateKbps,
           inputFormat: format,
           timeoutMs: remainingTimeout(deadline)
-        }, dependencies.spawnFfmpeg);
+        }, dependencies.spawnOpusenc);
         return { audioBuffer, outputFormat: "opus", fileExtension: ".opus", voiceCompatible: true };
       } catch {
         throw backendFailure(selected.profileId, selected.routeLanguage);

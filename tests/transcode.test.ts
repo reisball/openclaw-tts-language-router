@@ -1,10 +1,12 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
+import { access, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
 import { PassThrough } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 
-import { MAX_FFMPEG_STDERR_BYTES, MAX_VOICE_NOTE_OUTPUT_BYTES, transcodeVoiceNote } from "../src/transcode.js";
-import type { FfmpegChild, SpawnFfmpeg } from "../src/transcode.js";
+import { MAX_OPUSENC_STDERR_BYTES, MAX_VOICE_NOTE_OUTPUT_BYTES, transcodeVoiceNote, VOICE_NOTE_TEMP_PREFIX } from "../src/transcode.js";
+import type { OpusencChild, SpawnOpusenc } from "../src/transcode.js";
 
 function tinyWav(): Buffer {
   const samples = Buffer.alloc(960);
@@ -26,65 +28,84 @@ function tinyWav(): Buffer {
 }
 
 const validOpus = Buffer.concat([Buffer.from("OggS"), Buffer.alloc(24), Buffer.from("OpusHead")]);
+type FakeProcess = EventEmitter & { stderr: PassThrough; kill: ReturnType<typeof vi.fn> };
+type Start = (args: readonly string[], process: FakeProcess) => void | Promise<void>;
 
-function child(afterStart?: (child: EventEmitter & { stdout: PassThrough; stderr: PassThrough }) => void): FfmpegChild {
-  const process = Object.assign(new EventEmitter(), {
-    stdin: new PassThrough(),
-    stdout: new PassThrough(),
-    stderr: new PassThrough(),
-    kill: vi.fn(() => true)
+function child(args: readonly string[], afterStart?: Start): OpusencChild {
+  const process = Object.assign(new EventEmitter(), { stderr: new PassThrough(), kill: vi.fn(() => true) });
+  queueMicrotask(() => {
+    void Promise.resolve(afterStart?.(args, process)).catch(() => process.emit("error", new Error("test callback failed")));
   });
-  queueMicrotask(() => afterStart?.(process));
-  return process as unknown as FfmpegChild;
+  return process as unknown as OpusencChild;
 }
 
-function spawnThat(afterStart?: (child: EventEmitter & { stdout: PassThrough; stderr: PassThrough }) => void): SpawnFfmpeg {
-  return vi.fn(() => child(afterStart)) as unknown as SpawnFfmpeg;
+function spawnThat(afterStart?: Start): SpawnOpusenc {
+  return vi.fn((_command: string, args: readonly string[]) => child(args, afterStart)) as unknown as SpawnOpusenc;
 }
 
-describe("buffered Ogg/Opus voice-note transcoding", () => {
-  it("uses fixed direct argv and rejects malformed source before spawning", async () => {
-    const spawn = spawnThat((process) => {
-      process.stdout.write(validOpus);
+describe("buffered opusenc voice-note transcoding", () => {
+  it("uses fixed direct argv, does not interpolate user input, and rejects malformed source before spawning", async () => {
+    let successfulOutputPath: string | undefined;
+    const spawn = spawnThat(async (args, process) => {
+      successfulOutputPath = args.at(-1);
+      await writeFile(args.at(-1)!, validOpus);
       process.emit("close", 0);
     });
-    await transcodeVoiceNote(tinyWav(), { ffmpegPath: "ffmpeg; touch /tmp/not-run", bitrateKbps: 32, inputFormat: "wav", timeoutMs: 1_000 }, spawn);
+    await transcodeVoiceNote(tinyWav(), { opusencPath: "opusenc; touch /tmp/not-run", bitrateKbps: 32, inputFormat: "wav", timeoutMs: 1_000 }, spawn);
 
-    expect(spawn).toHaveBeenCalledWith("ffmpeg; touch /tmp/not-run", expect.arrayContaining(["-i", "pipe:0", "-c:a", "libopus", "-application", "voip", "-ac", "1", "-ar", "48000", "-map_metadata", "-1", "pipe:1"]), { stdio: ["pipe", "pipe", "pipe"], windowsHide: true, shell: false });
-    expect((spawn as ReturnType<typeof vi.fn>).mock.calls[0]![1]).not.toContain("/tmp/not-run");
+    expect(spawn).toHaveBeenCalledWith("opusenc; touch /tmp/not-run", expect.arrayContaining(["--quiet", "--discard-comments", "--downmix-mono", "--bitrate", "32"]), { stdio: ["ignore", "ignore", "pipe"], windowsHide: true, shell: false });
+    const args = (spawn as ReturnType<typeof vi.fn>).mock.calls[0]![1] as string[];
+    expect(args).not.toContain("/tmp/not-run");
+    expect(args.at(-2)).toMatch(new RegExp(`${VOICE_NOTE_TEMP_PREFIX}.*\\/input\\.wav$`));
+    expect(args.at(-1)).toMatch(new RegExp(`${VOICE_NOTE_TEMP_PREFIX}.*\\/voice\\.opus$`));
+    await expect(access(dirname(successfulOutputPath!))).rejects.toMatchObject({ code: "ENOENT" });
 
-    const shouldNotSpawn = vi.fn() as unknown as SpawnFfmpeg;
-    await expect(transcodeVoiceNote(Buffer.from("not a wav"), { ffmpegPath: "ffmpeg", bitrateKbps: 32, inputFormat: "wav", timeoutMs: 1_000 }, shouldNotSpawn)).rejects.toThrow("Voice-note transcoding failed");
+    const shouldNotSpawn = vi.fn() as unknown as SpawnOpusenc;
+    await expect(transcodeVoiceNote(Buffer.alloc(0), { opusencPath: "opusenc", bitrateKbps: 32, inputFormat: "wav", timeoutMs: 1_000 }, shouldNotSpawn)).rejects.toThrow("Voice-note transcoding failed");
+    await expect(transcodeVoiceNote(Buffer.from("not a wav"), { opusencPath: "opusenc", bitrateKbps: 32, inputFormat: "wav", timeoutMs: 1_000 }, shouldNotSpawn)).rejects.toThrow("Voice-note transcoding failed");
     expect(shouldNotSpawn).not.toHaveBeenCalled();
   });
 
-  it("fails closed on missing FFmpeg, child failure, timeout, invalid output, output cap, and stderr cap", async () => {
-    await expect(transcodeVoiceNote(tinyWav(), { ffmpegPath: "/definitely/not/an/ffmpeg", bitrateKbps: 32, inputFormat: "wav", timeoutMs: 100 }, spawnThat())).rejects.toThrow("Voice-note transcoding failed");
+  it("fails closed and removes its workspace for missing executable, child failure, timeout, malformed/oversize output, and stderr cap", async () => {
+    await expect(transcodeVoiceNote(tinyWav(), { opusencPath: "/definitely/not/an/opusenc", bitrateKbps: 32, inputFormat: "wav", timeoutMs: 100 })).rejects.toThrow("Voice-note transcoding failed");
 
-    for (const afterStart of [
-      (process: EventEmitter) => process.emit("close", 1),
-      (process: EventEmitter & { stdout: PassThrough }) => { process.stdout.write("not-ogg"); process.emit("close", 0); },
-      (process: EventEmitter & { stdout: PassThrough }) => { process.stdout.write(Buffer.alloc(MAX_VOICE_NOTE_OUTPUT_BYTES + 1)); },
-      (process: EventEmitter & { stderr: PassThrough }) => { process.stderr.write(Buffer.alloc(MAX_FFMPEG_STDERR_BYTES + 1)); }
-    ]) {
-      await expect(transcodeVoiceNote(tinyWav(), { ffmpegPath: "ffmpeg", bitrateKbps: 32, inputFormat: "wav", timeoutMs: 1_000 }, spawnThat(afterStart as never))).rejects.toThrow("Voice-note transcoding failed");
+    const cases: Start[] = [
+      (_args, process) => { process.emit("close", 1); },
+      (_args, process) => { process.emit("error", new Error("child failure")); },
+      async (args, process) => { await writeFile(args.at(-1)!, Buffer.alloc(0)); process.emit("close", 0); },
+      async (args, process) => { await writeFile(args.at(-1)!, "not-ogg"); process.emit("close", 0); },
+      async (args, process) => { await writeFile(args.at(-1)!, Buffer.alloc(MAX_VOICE_NOTE_OUTPUT_BYTES + 1)); process.emit("close", 0); },
+      (_args, process) => { process.stderr.write(Buffer.alloc(MAX_OPUSENC_STDERR_BYTES + 1)); }
+    ];
+    for (const afterStart of cases) {
+      let outputPath: string | undefined;
+      const spawn = vi.fn((_command: string, args: readonly string[]) => {
+        outputPath = args.at(-1);
+        return child(args, afterStart);
+      }) as unknown as SpawnOpusenc;
+      await expect(transcodeVoiceNote(tinyWav(), { opusencPath: "opusenc", bitrateKbps: 32, inputFormat: "wav", timeoutMs: 1_000 }, spawn)).rejects.toThrow("Voice-note transcoding failed");
+      await expect(access(dirname(outputPath!))).rejects.toMatchObject({ code: "ENOENT" });
     }
 
-    const neverChild = child();
-    const neverSpawn = vi.fn(() => neverChild) as unknown as SpawnFfmpeg;
-    await expect(transcodeVoiceNote(tinyWav(), { ffmpegPath: "ffmpeg", bitrateKbps: 32, inputFormat: "wav", timeoutMs: 10 }, neverSpawn)).rejects.toThrow("Voice-note transcoding failed");
-    expect(neverChild.kill).toHaveBeenCalled();
+    let neverChild: OpusencChild | undefined;
+    let neverOutputPath: string | undefined;
+    const neverSpawn = vi.fn((_command: string, args: readonly string[]) => {
+      neverOutputPath = args.at(-1);
+      neverChild = child(args);
+      return neverChild;
+    }) as unknown as SpawnOpusenc;
+    await expect(transcodeVoiceNote(tinyWav(), { opusencPath: "opusenc", bitrateKbps: 32, inputFormat: "wav", timeoutMs: 10 }, neverSpawn)).rejects.toThrow("Voice-note transcoding failed");
+    expect(neverChild!.kill).toHaveBeenCalled();
+    await expect(access(dirname(neverOutputPath!))).rejects.toMatchObject({ code: "ENOENT" });
   });
 
-  const ffmpegWithLibopus = spawnSync("ffmpeg", ["-hide_banner", "-encoders"], { encoding: "utf8" }).status === 0 && spawnSync("ffmpeg", ["-hide_banner", "-encoders"], { encoding: "utf8" }).stdout.includes("libopus");
-  const integration = ffmpegWithLibopus ? it : it.skip;
+  const opusencAvailable = spawnSync("opusenc", ["--version"], { encoding: "utf8" }).status === 0;
+  const integration = opusencAvailable ? it : it.skip;
 
-  integration("creates a nonempty Ogg/Opus mono 48 kHz artifact with local FFmpeg/libopus (skipped only when unavailable)", async () => {
-    const opus = await transcodeVoiceNote(tinyWav(), { ffmpegPath: "ffmpeg", bitrateKbps: 32, inputFormat: "wav", timeoutMs: 10_000 });
+  integration("creates a nonempty Ogg/Opus artifact with local opusenc (skipped: opusenc unavailable)", async () => {
+    const opus = await transcodeVoiceNote(tinyWav(), { opusencPath: "opusenc", bitrateKbps: 32, inputFormat: "wav", timeoutMs: 10_000 });
     expect(opus.length).toBeGreaterThan(0);
-    const raw = execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=format_name:stream=codec_name,codec_type,sample_rate,channels", "-of", "json", "pipe:0"], { input: opus, encoding: "utf8" });
-    const probe = JSON.parse(raw) as { format: { format_name: string }; streams: Array<{ codec_name: string; codec_type: string; sample_rate: string; channels: number }> };
-    expect(probe.format.format_name).toContain("ogg");
-    expect(probe.streams).toContainEqual(expect.objectContaining({ codec_name: "opus", codec_type: "audio", sample_rate: "48000", channels: 1 }));
+    expect(opus.subarray(0, 4)).toEqual(Buffer.from("OggS"));
+    expect(opus.includes(Buffer.from("OpusHead"))).toBe(true);
   });
 });

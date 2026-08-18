@@ -21,10 +21,10 @@ export interface BackendProfile {
   voice: string;
   responseFormat?: SpeechFormat;
   voiceNoteResponseFormat?: SpeechFormat;
-  /** Opt-in buffered conversion of the declared voice-note source to Ogg/Opus. */
+  /** Opt-in buffered opusenc conversion of the declared WAV source to Ogg/Opus. */
   voiceNoteTranscode?: {
     outputFormat: "opus";
-    ffmpegPath: string;
+    opusencPath: string;
     bitrateKbps: number;
   };
   streaming: boolean;
@@ -101,18 +101,24 @@ function parseVoiceNoteTranscode(value: unknown, sourceFormat: SpeechFormat | un
   if (value === undefined) return undefined;
   const record = asRecord(value);
   if (!record) throw new Error(`${path} must be an object when provided.`);
+  if (Object.keys(record).some((key) => key !== "outputFormat" && key !== "opusencPath" && key !== "bitrateKbps")) {
+    throw new Error(`${path} contains an unsupported property.`);
+  }
   if (sourceFormat === undefined) {
     throw new Error(`${path} requires voiceNoteResponseFormat to declare the backend source format.`);
+  }
+  if (sourceFormat !== "wav") {
+    throw new Error(`${path} requires voiceNoteResponseFormat "wav" for opusenc input.`);
   }
   if (record.outputFormat !== "opus") {
     throw new Error(`${path}.outputFormat must be "opus".`);
   }
-  const ffmpegPath = optionalNonEmptyString(record.ffmpegPath, `${path}.ffmpegPath`) ?? "ffmpeg";
+  const opusencPath = optionalNonEmptyString(record.opusencPath, `${path}.opusencPath`) ?? "opusenc";
   const bitrateKbps = record.bitrateKbps ?? 32;
   if (typeof bitrateKbps !== "number" || !Number.isInteger(bitrateKbps) || bitrateKbps < 6 || bitrateKbps > 128) {
     throw new Error(`${path}.bitrateKbps must be an integer between 6 and 128.`);
   }
-  return { outputFormat: "opus", ffmpegPath, bitrateKbps };
+  return { outputFormat: "opus", opusencPath, bitrateKbps };
 }
 
 function parseProfile(value: unknown, path: string): BackendProfile {

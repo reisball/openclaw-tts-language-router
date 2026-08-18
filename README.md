@@ -53,11 +53,11 @@ Install with the normal OpenClaw plugin flow and select `tts-language-router`:
               model: "multilingual-tts-v1",
               voice: "narrator",
               // Lemonade/OpenMOSS emits WAV. Transcode only voice-note requests
-              // to native Telegram Ogg/Opus using this host's system FFmpeg.
+              // to native Telegram Ogg/Opus using this host's system opusenc.
               voiceNoteResponseFormat: "wav",
               voiceNoteTranscode: {
                 outputFormat: "opus",
-                // ffmpegPath: "/usr/bin/ffmpeg", // defaults to "ffmpeg"
+                // opusencPath: "/usr/bin/opusenc", // defaults to "opusenc"
                 bitrateKbps: 32
               },
               streaming: true,
@@ -96,23 +96,29 @@ sample rate to enable telephony.
 By default, voice notes retain the backend response exactly as before. To
 produce a native Telegram voice message from a backend such as OpenMOSS that
 returns WAV, set both `voiceNoteResponseFormat` (the backend source format) and
-`voiceNoteTranscode`. The latter has one fixed `outputFormat: "opus"`, an
-optional direct executable `ffmpegPath` (default `ffmpeg`), and an optional
-`bitrateKbps` from 6 to 128 (default 32). The plugin buffers the source and
-uses FFmpeg directly with fixed argv to emit metadata-free Ogg/Opus mono 48 kHz
-audio using `libopus` and its `voip` application mode. It reports
+`voiceNoteTranscode`. The source format must be `wav`; the latter has one fixed
+`outputFormat: "opus"`, an optional direct executable `opusencPath` (default
+`opusenc`), and an optional `bitrateKbps` from 6 to 128 (default 32). The plugin
+buffers the source in a private temporary directory and calls `opusenc` directly
+with fixed argv to emit a mono Ogg/Opus speech stream without copying WAV
+comments. Opus
+uses a 48 kHz codec clock, but decoders determine their actual presentation rate;
+the plugin makes no stronger decoded-rate promise. It reports
 `outputFormat: "opus"`, `.opus`, and `voiceCompatible: true` to OpenClaw.
 
-FFmpeg with the `libopus` encoder is an explicit host runtime prerequisite; the
-plugin adds no production dependency, does not download a binary, and never
-uses a shell. The buffered path caps backend source audio at 16 MiB, generated
-audio at 2 MiB, and FFmpeg diagnostics at 16 KiB. A missing/unexecutable
-FFmpeg, decoding failure, timeout, invalid/empty media, or cap violation fails
-with the normal sanitized provider error—there is no WAV fallback and no
-backend retry. The complete request timeout covers backend receipt, buffering,
-and conversion. Streaming voice-note synthesis is rejected while this option is
-enabled because a streaming converter is not implemented; audio-file streaming
-and telephony behavior are otherwise unchanged.
+Ubuntu 24.04 requires the system `opus-tools` package (the approved minimal
+simulation was `opus-tools` plus five codec/container libraries and zero
+upgrades). The plugin adds no production dependency, does not download a
+binary, and never uses a shell. Its unique process-owned temporary directory is
+removed on success, failure, timeout, and cancellation. The buffered path caps
+backend source audio at 16 MiB, generated audio at 2 MiB, and `opusenc`
+diagnostics at 16 KiB. A missing/unexecutable `opusenc`, encoding failure,
+timeout, invalid/empty media, or cap violation fails with the normal sanitized
+provider error—there is no WAV fallback and no backend retry. The complete
+request timeout covers backend receipt, buffering, and conversion. Streaming
+voice-note synthesis is rejected while this option is enabled because a
+streaming converter is not implemented; audio-file streaming and telephony
+behavior are otherwise unchanged.
 
 ## Inbound response-language guidance
 

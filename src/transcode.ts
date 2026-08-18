@@ -1,24 +1,26 @@
 import { spawn as nodeSpawn } from "node:child_process";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import type { SpeechFormat } from "./config.js";
 
 /** Conservative standalone caps; the public beta.2 plugin API exposes no media limit. */
 export const MAX_VOICE_NOTE_INPUT_BYTES = 16 * 1024 * 1024;
 export const MAX_VOICE_NOTE_OUTPUT_BYTES = 2 * 1024 * 1024;
-export const MAX_FFMPEG_STDERR_BYTES = 16 * 1024;
+export const MAX_OPUSENC_STDERR_BYTES = 16 * 1024;
+export const VOICE_NOTE_TEMP_PREFIX = "openclaw-tts-opus-";
 
-export interface FfmpegChild {
-  stdin: NodeJS.WritableStream | null;
-  stdout: NodeJS.ReadableStream;
-  stderr: NodeJS.ReadableStream;
+export interface OpusencChild {
+  stderr: NodeJS.ReadableStream | null;
   kill: () => boolean;
-  once: (event: "error" | "close", listener: (value?: Error | number | null) => void) => FfmpegChild;
+  once: (event: "error" | "close", listener: (value?: Error | number | null) => void) => OpusencChild;
 }
 
-export type SpawnFfmpeg = (command: string, args: readonly string[], options: { stdio: ["pipe", "pipe", "pipe"]; windowsHide: boolean; shell: false }) => FfmpegChild;
+export type SpawnOpusenc = (command: string, args: readonly string[], options: { stdio: ["ignore", "ignore", "pipe"]; windowsHide: boolean; shell: false }) => OpusencChild;
 
 export interface VoiceNoteTranscodeOptions {
-  ffmpegPath: string;
+  opusencPath: string;
   bitrateKbps: number;
   inputFormat: SpeechFormat;
   timeoutMs: number;
@@ -36,76 +38,74 @@ function fail(): Error {
   return new Error("Voice-note transcoding failed.");
 }
 
-/**
- * Converts buffered source audio to the exact Ogg/Opus stream Telegram accepts.
- * All process diagnostics remain internal: callers must replace this error with
- * their provider-safe failure message.
- */
-export async function transcodeVoiceNote(input: Buffer, options: VoiceNoteTranscodeOptions, spawnFfmpeg: SpawnFfmpeg = nodeSpawn as SpawnFfmpeg): Promise<Buffer> {
-  if (input.length === 0 || input.length > MAX_VOICE_NOTE_INPUT_BYTES || options.timeoutMs <= 0 || (options.inputFormat === "wav" && !validWav(input))) {
-    throw fail();
-  }
+function remainingTimeout(deadline: number): number {
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) throw fail();
+  return remaining;
+}
 
-  const args = [
-    "-hide_banner", "-loglevel", "error",
-    "-i", "pipe:0",
-    "-map_metadata", "-1",
-    "-vn",
-    "-ac", "1",
-    "-ar", "48000",
-    "-c:a", "libopus",
-    "-application", "voip",
-    "-b:a", `${options.bitrateKbps}k`,
-    "-f", "ogg",
-    "pipe:1"
-  ];
-
-  let child: FfmpegChild;
+async function runOpusenc(opusencPath: string, inputPath: string, outputPath: string, bitrateKbps: number, timeoutMs: number, spawnOpusenc: SpawnOpusenc): Promise<void> {
+  let child: OpusencChild;
   try {
-    child = spawnFfmpeg(options.ffmpegPath, args, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true, shell: false });
+    child = spawnOpusenc(opusencPath, ["--quiet", "--discard-comments", "--downmix-mono", "--bitrate", String(bitrateKbps), inputPath, outputPath], { stdio: ["ignore", "ignore", "pipe"], windowsHide: true, shell: false });
   } catch {
     throw fail();
   }
-  const stdin = child.stdin;
-  if (!stdin) {
-    child.kill();
-    throw fail();
-  }
 
-  return await new Promise<Buffer>((resolve, reject) => {
-    const output: Buffer[] = [];
-    let outputSize = 0;
+  await new Promise<void>((resolve, reject) => {
     let stderrSize = 0;
     let finished = false;
-    const timer = setTimeout(() => finish(), options.timeoutMs);
+    const timer = setTimeout(() => finish(false), timeoutMs);
 
-    function finish(result?: Buffer): void {
+    function finish(success: boolean): void {
       if (finished) return;
       finished = true;
       clearTimeout(timer);
-      child.kill();
-      if (result && validOggOpus(result)) resolve(result);
+      if (!success) child.kill();
+      if (success) resolve();
       else reject(fail());
     }
 
-    child.once("error", () => finish());
-    child.once("close", (code) => {
-      if (code !== 0 || outputSize === 0) return finish();
-      finish(Buffer.concat(output, outputSize));
-    });
-    child.stdout.on("data", (chunk: Buffer | Uint8Array) => {
-      const bytes = Buffer.from(chunk);
-      outputSize += bytes.length;
-      if (outputSize > MAX_VOICE_NOTE_OUTPUT_BYTES) return finish();
-      output.push(bytes);
-    });
+    child.once("error", () => finish(false));
+    child.once("close", (code) => finish(code === 0));
+    if (!child.stderr) return finish(false);
     child.stderr.on("data", (chunk: Buffer | Uint8Array) => {
       stderrSize += Buffer.byteLength(chunk);
-      if (stderrSize > MAX_FFMPEG_STDERR_BYTES) finish();
+      if (stderrSize > MAX_OPUSENC_STDERR_BYTES) finish(false);
     });
-    stdin.once("error", () => finish());
-    stdin.end(input);
   });
+}
+
+/**
+ * Converts a buffered WAV to the Ogg/Opus form Telegram accepts. opusenc uses
+ * filenames, so a unique process-owned directory prevents filename races and
+ * permits unconditional cleanup without exposing request data in a pathname.
+ */
+export async function transcodeVoiceNote(input: Buffer, options: VoiceNoteTranscodeOptions, spawnOpusenc: SpawnOpusenc = nodeSpawn as SpawnOpusenc): Promise<Buffer> {
+  if (input.length === 0 || input.length > MAX_VOICE_NOTE_INPUT_BYTES || options.timeoutMs <= 0 || !Number.isInteger(options.bitrateKbps) || options.bitrateKbps < 6 || options.bitrateKbps > 128 || options.inputFormat !== "wav" || !validWav(input)) {
+    throw fail();
+  }
+
+  let workspace: string | undefined;
+  const deadline = Date.now() + options.timeoutMs;
+  try {
+    workspace = await mkdtemp(join(tmpdir(), VOICE_NOTE_TEMP_PREFIX));
+    const inputPath = join(workspace, "input.wav");
+    const outputPath = join(workspace, "voice.opus");
+    await writeFile(inputPath, input, { mode: 0o600 });
+    await runOpusenc(options.opusencPath, inputPath, outputPath, options.bitrateKbps, remainingTimeout(deadline), spawnOpusenc);
+    const outputInfo = await stat(outputPath);
+    remainingTimeout(deadline);
+    if (outputInfo.size <= 0 || outputInfo.size > MAX_VOICE_NOTE_OUTPUT_BYTES) throw fail();
+    const output = await readFile(outputPath);
+    remainingTimeout(deadline);
+    if (!validOggOpus(output)) throw fail();
+    return output;
+  } catch {
+    throw fail();
+  } finally {
+    if (workspace) await rm(workspace, { recursive: true, force: true, maxRetries: 3 });
+  }
 }
 
 /** Reads a fetch body incrementally, bounding source buffering and deadline use. */
