@@ -115,8 +115,29 @@ describe("language router speech provider", () => {
     const router = createTestRouter(fetch);
     const config = routerConfig({ profiles: profiles({ voiceNoteResponseFormat: "opus" }) });
 
-    await expect(router.synthesize(request("This is a clear English response and it will help you today.", config, "voice-note"))).resolves.toMatchObject({ outputFormat: "opus", fileExtension: "opus", voiceCompatible: true });
+    const result = await router.synthesize(request("This is a clear English response and it will help you today.", config, "voice-note"));
+    expect(result).toMatchObject({ outputFormat: "opus", fileExtension: ".opus", voiceCompatible: true });
+    expect(`voice${result.fileExtension}`).toBe("voice.opus");
     expect(JSON.parse(fetch.mock.calls[0]![1].body as string).response_format).toBe("opus");
+  });
+
+  it.each([
+    ["mp3", ".mp3"],
+    ["opus", ".opus"],
+    ["wav", ".wav"],
+    ["aac", ".aac"],
+    ["flac", ".flac"],
+    ["pcm", ".pcm"],
+    ["ulaw", ".ulaw"]
+  ] as const)("uses a canonical dotted extension for %s output", async (responseFormat, extension) => {
+    const fetch = vi.fn<FetchLike>().mockResolvedValue(response());
+    const router = createTestRouter(fetch);
+    const config = routerConfig({ profiles: profiles({ responseFormat }) });
+
+    const result = await router.synthesize(request("This is a clear English response and it will help you today.", config));
+    expect(result).toMatchObject({ outputFormat: responseFormat, fileExtension: extension });
+    expect(`speech${result.fileExtension}`).toBe(`speech${extension}`);
+    expect(result.fileExtension.startsWith(".")).toBe(true);
   });
 
   it("streams only when the selected profile declares support", async () => {
@@ -125,7 +146,7 @@ describe("language router speech provider", () => {
     const router = createTestRouter(fetch);
     const supported = routerConfig({ profiles: profiles({ streaming: true }) });
 
-    await expect(router.streamSynthesize!(request("This is a clear English response and it will help you today.", supported))).resolves.toMatchObject({ audioStream: stream });
+    await expect(router.streamSynthesize!(request("This is a clear English response and it will help you today.", supported))).resolves.toMatchObject({ audioStream: stream, fileExtension: ".mp3" });
     await expect(router.streamSynthesize!(request("This is a clear English response and it will help you today."))).rejects.toThrow(/does not support streaming/);
   });
 

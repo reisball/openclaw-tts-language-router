@@ -36,6 +36,7 @@ describe("plugin registration integration", () => {
 
     expect(registerSpeechProvider).toHaveBeenCalledOnce();
     expect(fetch).toHaveBeenCalledWith("https://speech.example.test/v1/audio/speech", expect.objectContaining({ method: "POST" }));
-    expect(result).toMatchObject({ outputFormat: "opus", fileExtension: "opus", voiceCompatible: true, audioBuffer: Buffer.from([1, 2, 3]) });
+    expect(result).toMatchObject({ outputFormat: "opus", fileExtension: ".opus", voiceCompatible: true, audioBuffer: Buffer.from([1, 2, 3]) });
+    expect(`voice${result.fileExtension}`).toBe("voice.opus");
   });
 });

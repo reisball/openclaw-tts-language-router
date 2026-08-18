@@ -42,13 +42,13 @@ interface BackendResponse {
 }
 
 const EXTENSIONS: Readonly<Record<SpeechFormat, string>> = {
-  mp3: "mp3",
-  opus: "opus",
-  wav: "wav",
-  aac: "aac",
-  flac: "flac",
-  pcm: "pcm",
-  ulaw: "ulaw"
+  mp3: ".mp3",
+  opus: ".opus",
+  wav: ".wav",
+  aac: ".aac",
+  flac: ".flac",
+  pcm: ".pcm",
+  ulaw: ".ulaw"
 };
 
 function selectRoute(config: RouterConfig, language: RouteKey | undefined): { routeLanguage: RouteKey | "fallback"; route: RouteConfig } {

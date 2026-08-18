@@ -31,9 +31,10 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "boundary:check": "node ./scripts/verify-package-boundary.mjs",
     "pack:check": "npm pack --dry-run",
     "audit:prod": "npm audit --omit=dev --audit-level=high",
-    "check": "npm run lint && npm run typecheck && npm test && npm run build && npm run pack:check && npm run audit:prod"
+    "check": "npm run lint && npm run typecheck && npm test && npm run build && npm run boundary:check && npm run pack:check && npm run audit:prod"
   },
   "peerDependencies": {
     "openclaw": "2026.8.1-beta.2"

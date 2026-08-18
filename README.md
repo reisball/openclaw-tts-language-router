@@ -84,6 +84,9 @@ original text is sent to synthesis unchanged.
 For audio files and voice notes, the router returns its own response bytes with
 the requested target’s format metadata. It requests Opus by default for voice
 notes and MP3 otherwise; profile format settings override those defaults.
+`outputFormat` stays an identifier such as `opus`, while `fileExtension` is a
+canonical dotted suffix such as `.opus` (likewise `.mp3`, `.wav`, `.aac`,
+`.flac`, `.pcm`, and `.ulaw`) so OpenClaw persistence creates valid filenames.
 Streaming and telephony fail clearly unless that profile explicitly supports
 them. Backend failures are surfaced without fallback retries, preventing silent
 cross-language output. Default logs contain no reply text, credentials,

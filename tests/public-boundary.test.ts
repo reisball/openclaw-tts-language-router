@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 describe("public beta SDK boundary", () => {
-  it("does not import the private-local speech SDK or ship an ambient workaround", async () => {
+  it("does not import the private-local speech SDK or retain an ambient workaround in source", async () => {
     const sourceRoot = join(process.cwd(), "src");
     const files = ["config.ts", "constants.ts", "detect.ts", "index.ts", "router.ts"];
     const source = await Promise.all(files.map(async (file) => readFile(join(sourceRoot, file), "utf8")));
