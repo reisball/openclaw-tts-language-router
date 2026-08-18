@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
+import { EventEmitter } from "node:events";
+import { PassThrough } from "node:stream";
 
 import type { FetchLike } from "../src/router.js";
 import { createLanguageRouterProvider } from "../src/router.js";
+import type { FfmpegChild, SpawnFfmpeg } from "../src/transcode.js";
 
 const endpoint = "https://speech.example.test/v1/audio/speech";
 
@@ -52,6 +55,34 @@ function response(bytes = "audio", body: ReadableStream<Uint8Array> | null = new
 
 function createTestRouter(fetch: FetchLike, debug?: (message: string) => void) {
   return createLanguageRouterProvider({ fetch, ...(debug ? { debug } : {}) });
+}
+
+function bodyResponse(bytes: Buffer): Awaited<ReturnType<FetchLike>> {
+  return response(bytes.toString("binary"), new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(bytes); controller.close(); } }));
+}
+
+function wav(): Buffer {
+  const result = Buffer.alloc(44);
+  result.write("RIFF", 0);
+  result.writeUInt32LE(36, 4);
+  result.write("WAVEfmt ", 8);
+  result.writeUInt32LE(16, 16);
+  result.writeUInt16LE(1, 20);
+  result.writeUInt16LE(1, 22);
+  result.writeUInt32LE(48_000, 24);
+  result.writeUInt32LE(96_000, 28);
+  result.writeUInt16LE(2, 32);
+  result.writeUInt16LE(16, 34);
+  result.write("data", 36);
+  return result;
+}
+
+function successfulSpawn(): SpawnFfmpeg {
+  return vi.fn(() => {
+    const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), kill: vi.fn(() => true) });
+    queueMicrotask(() => { child.stdout.write(Buffer.concat([Buffer.from("OggS"), Buffer.alloc(24), Buffer.from("OpusHead")])); child.emit("close", 0); });
+    return child as unknown as FfmpegChild;
+  }) as unknown as SpawnFfmpeg;
 }
 
 describe("language router speech provider", () => {
@@ -119,6 +150,36 @@ describe("language router speech provider", () => {
     expect(result).toMatchObject({ outputFormat: "opus", fileExtension: ".opus", voiceCompatible: true });
     expect(`voice${result.fileExtension}`).toBe("voice.opus");
     expect(JSON.parse(fetch.mock.calls[0]![1].body as string).response_format).toBe("opus");
+  });
+
+  it("requests WAV then returns native Opus metadata when buffered transcoding is opted in", async () => {
+    const fetch = vi.fn<FetchLike>().mockResolvedValue(bodyResponse(wav()));
+    const spawnFfmpeg = successfulSpawn();
+    const router = createLanguageRouterProvider({ fetch, spawnFfmpeg });
+    const config = routerConfig({ profiles: profiles({ voiceNoteResponseFormat: "wav", voiceNoteTranscode: { outputFormat: "opus" } }) });
+
+    const result = await router.synthesize(request("This is a clear English response and it will help you today.", config, "voice-note"));
+    expect(JSON.parse(fetch.mock.calls[0]![1].body as string).response_format).toBe("wav");
+    expect(result).toMatchObject({ outputFormat: "opus", fileExtension: ".opus", voiceCompatible: true });
+    expect(spawnFfmpeg).toHaveBeenCalledOnce();
+  });
+
+  it("sanitizes buffered-transcode failures and rejects streaming voice-note transcodes", async () => {
+    const fetch = vi.fn<FetchLike>().mockResolvedValue(bodyResponse(wav()));
+    const spawnFfmpeg = vi.fn(() => { throw new Error("/private/path https://secret.example test-key"); }) as unknown as SpawnFfmpeg;
+    const router = createLanguageRouterProvider({ fetch, spawnFfmpeg });
+    const config = routerConfig({ profiles: profiles({ voiceNoteResponseFormat: "wav", voiceNoteTranscode: { outputFormat: "opus" }, streaming: true }) });
+    const input = request("This is a clear English response and it will help you today.", config, "voice-note");
+
+    const failure = await router.synthesize(input).then(
+      () => undefined,
+      (error: unknown) => error
+    );
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).message).toContain('Synthesis through backend profile "default" failed');
+    expect((failure as Error).message).not.toMatch(/private|secret|test-key/);
+    await expect(router.streamSynthesize!(input)).rejects.toThrow(/buffered voice-note transcoding.*cannot stream/i);
+    expect(fetch).toHaveBeenCalledOnce();
   });
 
   it.each([

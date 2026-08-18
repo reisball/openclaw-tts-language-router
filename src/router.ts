@@ -5,6 +5,7 @@ import { resolveRouterConfig, routeOverrides } from "./config.js";
 import type { RouteKey } from "./constants.js";
 import { ROUTER_PROVIDER_ID } from "./constants.js";
 import { detectReplyLanguage } from "./detect.js";
+import { MAX_VOICE_NOTE_INPUT_BYTES, readBoundedAudio, transcodeVoiceNote } from "./transcode.js";
 
 type BufferedRequest = Parameters<SpeechProviderPlugin["synthesize"]>[0];
 type BufferedResult = Awaited<ReturnType<SpeechProviderPlugin["synthesize"]>>;
@@ -26,6 +27,7 @@ export type FetchLike = (input: string, init: RequestInit) => Promise<FetchRespo
 export interface RouterDependencies {
   fetch: FetchLike;
   debug?: (message: string) => void;
+  spawnFfmpeg?: Parameters<typeof transcodeVoiceNote>[2];
 }
 
 interface ResolvedRoute {
@@ -61,6 +63,14 @@ function selectRoute(config: RouterConfig, language: RouteKey | undefined): { ro
 function outputFormat(profile: BackendProfile, target: BufferedRequest["target"]): SpeechFormat {
   if (target === "voice-note") return profile.voiceNoteResponseFormat ?? profile.responseFormat ?? "opus";
   return profile.responseFormat ?? "mp3";
+}
+
+function needsVoiceNoteTranscode(profile: BackendProfile, target: BufferedRequest["target"]): boolean {
+  return target === "voice-note" && profile.voiceNoteTranscode !== undefined;
+}
+
+function remainingTimeout(deadline: number): number {
+  return deadline - Date.now();
 }
 
 function backendFailure(profileId: string, routeLanguage: string): Error {
@@ -110,13 +120,15 @@ export function createLanguageRouterProvider(dependencies: RouterDependencies): 
     return { ...selection, profileId: selection.route.profile, profile, config };
   }
 
-  async function send(req: BackendRequest, selected: ResolvedRoute, format: SpeechFormat): Promise<BackendResponse> {
+  async function send(req: BackendRequest, selected: ResolvedRoute, format: SpeechFormat, deadline: number): Promise<BackendResponse> {
     try {
+      const timeoutMs = remainingTimeout(deadline);
+      if (timeoutMs <= 0) throw new Error("deadline exceeded");
       const response = await dependencies.fetch(selected.profile.endpoint, {
         method: "POST",
         headers: headers(selected.profile),
         body: requestBody(req, selected.profile, selected.route, format),
-        signal: AbortSignal.timeout(req.timeoutMs)
+        signal: AbortSignal.timeout(timeoutMs)
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       return { response, format };
@@ -127,7 +139,25 @@ export function createLanguageRouterProvider(dependencies: RouterDependencies): 
 
   async function synthesize(req: BufferedRequest): Promise<BufferedResult> {
     const selected = resolve(req);
-    const { response, format } = await send(req, selected, outputFormat(selected.profile, req.target));
+    const deadline = Date.now() + req.timeoutMs;
+    const sourceFormat = outputFormat(selected.profile, req.target);
+    const { response, format } = await send(req, selected, sourceFormat, deadline);
+    if (needsVoiceNoteTranscode(selected.profile, req.target)) {
+      try {
+        if (!response.body) throw new Error("missing response body");
+        const source = await readBoundedAudio(response.body, MAX_VOICE_NOTE_INPUT_BYTES, remainingTimeout(deadline));
+        const transcode = selected.profile.voiceNoteTranscode!;
+        const audioBuffer = await transcodeVoiceNote(source, {
+          ffmpegPath: transcode.ffmpegPath,
+          bitrateKbps: transcode.bitrateKbps,
+          inputFormat: format,
+          timeoutMs: remainingTimeout(deadline)
+        }, dependencies.spawnFfmpeg);
+        return { audioBuffer, outputFormat: "opus", fileExtension: ".opus", voiceCompatible: true };
+      } catch {
+        throw backendFailure(selected.profileId, selected.routeLanguage);
+      }
+    }
     try {
       return {
         audioBuffer: Buffer.from(await response.arrayBuffer()),
@@ -142,8 +172,12 @@ export function createLanguageRouterProvider(dependencies: RouterDependencies): 
 
   async function streamSynthesize(req: StreamRequest): Promise<StreamResult> {
     const selected = resolve(req);
+    if (needsVoiceNoteTranscode(selected.profile, req.target)) {
+      throw new Error(`Backend profile "${selected.profileId}" uses buffered voice-note transcoding and cannot stream voice-note synthesis.`);
+    }
     if (!selected.profile.streaming) throw unsupported(selected.profileId, "streaming");
-    const { response, format } = await send(req, selected, outputFormat(selected.profile, req.target));
+    const deadline = Date.now() + req.timeoutMs;
+    const { response, format } = await send(req, selected, outputFormat(selected.profile, req.target), deadline);
     if (!response.body) throw backendFailure(selected.profileId, selected.routeLanguage);
     return {
       audioStream: response.body,
@@ -157,7 +191,8 @@ export function createLanguageRouterProvider(dependencies: RouterDependencies): 
   async function synthesizeTelephony(req: TelephonyRequest): Promise<TelephonyResult> {
     const selected = resolve({ ...req, target: "telephony" });
     if (!selected.profile.telephony) throw unsupported(selected.profileId, "telephony");
-    const { response, format } = await send(req, selected, selected.profile.telephony.responseFormat);
+    const deadline = Date.now() + req.timeoutMs;
+    const { response, format } = await send(req, selected, selected.profile.telephony.responseFormat, deadline);
     try {
       return {
         audioBuffer: Buffer.from(await response.arrayBuffer()),
