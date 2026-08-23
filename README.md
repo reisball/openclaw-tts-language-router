@@ -1,7 +1,7 @@
 # OpenClaw TTS Language Router
 
-`openclaw-tts-language-router` is a plugin for **OpenClaw 2026.8.1-beta.2
-only** with two independent layers:
+`openclaw-tts-language-router` is a plugin for **OpenClaw 2026.8.x**, starting
+with `2026.8.1-beta.2`, with two independent layers:
 
 1. An optional inbound layer uses the current processed user prompt to add a
    one-turn system-context instruction for explicitly selected agents.
@@ -15,7 +15,7 @@ gets a voice matching what it actually wrote.
 ## API decision
 
 This plugin does **not** delegate to arbitrary registered OpenClaw speech
-providers. In beta.2, provider registration (`api.registerSpeechProvider`) and
+providers. In the 2026.8.x API, provider registration (`api.registerSpeechProvider`) and
 the provider type are public contracts, but the registry lookup/delegation
 helpers are private-local SDK surfaces. This package therefore has no registry
 lookup, no private SDK subpath imports, and no copied internal helpers.
@@ -123,7 +123,7 @@ behavior are otherwise unchanged.
 ## Inbound response-language guidance
 
 Set `inboundLanguage.enabled: true` only with a non-empty `agentIds` allowlist.
-The public beta.2 hook provides `ctx.agentId`; an absent or nonmatching identity
+The public 2026.8.x hook provides `ctx.agentId`; an absent or nonmatching identity
 receives no instruction. There is deliberately no instance-wide fallback scope.
 With the default omitted/disabled configuration, the plugin registers only its
 existing TTS provider.
@@ -140,7 +140,7 @@ Reply to the user's current message in German (de).
 
 Only the selected fixed language name and code vary. User message content is
 never copied into the instruction. The hook returns `appendSystemContext`, the
-public beta.2 system/developer-equivalent, for that one model submission; it
+public 2026.8.x system/developer-equivalent, for that one model submission; it
 does not write session state, queue a next-turn injection, cache prompt text,
 or retain a language across turns or sessions.
 
