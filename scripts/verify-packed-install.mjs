@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -44,7 +44,8 @@ try {
   const installed = join(consumer, "node_modules", packageJson.name);
   const require = createRequire(join(consumer, "package.json"));
   const entry = require.resolve(packageJson.name);
-  if (entry !== join(installed, "dist", "index.js")) {
+  const expectedEntry = join(installed, "dist", "index.js");
+  if (realpathSync(entry) !== realpathSync(expectedEntry)) {
     throw new Error(`Installed package entry resolved to an unexpected path: ${entry}`);
   }
 

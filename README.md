@@ -16,8 +16,8 @@ disabled by default. A model that does not follow an inbound instruction still
 gets a voice matching what it actually wrote.
 
 This repository is the canonical development source. The package is **not
-published to ClawHub or npm yet**, so the install paths below are the git-ref
-and local-artifact flows.
+published to ClawHub or npm yet**. For v0.1.0, build and review an npm-pack
+tarball from the GitHub source, then give that artifact to OpenClaw.
 
 ## Requirements
 
@@ -26,36 +26,23 @@ and local-artifact flows.
   `2026.8.1-beta.3` host. Compatibility outside that range is untested and not
   claimed.
 - **Node.js** matching the same range OpenClaw supports: `>=22.22.3 <23`,
-  `>=24.15.0 <25`, or `>=25.9.0`. Installing from a git ref also needs npm 10 or
-  newer, because the package is compiled from TypeScript during install.
+  `>=24.15.0 <25`, or `>=25.9.0`, plus npm 10 or newer to build and pack the
+  artifact.
 - **At least one OpenAI-compatible `/audio/speech` backend** you can reach from
   the OpenClaw host, plus its credential if it requires one.
 - **Optional:** the system `opus-tools` package, only if you enable native
   Telegram voice-note transcoding (see below). The plugin ships no runtime
   dependency and downloads no binary.
 
-## Install
+## Install from GitHub source
 
-Both paths install non-ClawHub sources, so a noninteractive install needs
-`--force` after you have reviewed and trust the source.
-
-### From a GitHub tag or ref
-
-```bash
-openclaw plugins install git:github.com/reisball/openclaw-tts-language-router@v0.1.0 --force
-```
-
-Pin a tag or commit rather than a branch. OpenClaw clones the ref and runs the
-normal package-manager install, which compiles `dist/` through this package's
-`prepare` script; nothing pre-built is committed to the repository.
-
-### From a local npm-pack artifact
-
-Use this to review, test, and install the exact artifact yourself:
+Use the v0.1.0 tag to build, review, test, and install the exact npm-pack
+artifact yourself:
 
 ```bash
 git clone https://github.com/reisball/openclaw-tts-language-router.git
 cd openclaw-tts-language-router
+git checkout v0.1.0
 npm ci
 npm run check            # full gate, including the packed-install smoke test
 npm pack                 # writes openclaw-tts-language-router-<version>.tgz
@@ -64,7 +51,14 @@ openclaw plugins install npm-pack:"$PWD/openclaw-tts-language-router-0.1.0.tgz" 
 ```
 
 `npm-pack:` uses the same managed npm project path as a registry install, so it
-is the closest local equivalent to a published package.
+is the closest local equivalent to a published package. `--force` confirms the
+reviewed non-ClawHub source and permits replacing an existing installation.
+
+Do not give OpenClaw the Git repository or a GitHub-generated source archive:
+neither contains `dist/`, and OpenClaw installs git sources with lifecycle
+scripts disabled and development dependencies omitted. This repository keeps a
+`prepare` script so `npm pack` builds the compiled files before assembling the
+tarball; compiled output is not committed.
 
 ## Enable and configure
 
@@ -163,14 +157,11 @@ routed and confirm the reply audio uses that language's voice.
 
 ## Update
 
-```bash
-openclaw plugins update openclaw-tts-language-router --dry-run
-openclaw plugins update openclaw-tts-language-router
-```
-
-A git install re-resolves its recorded source and ref, so move the pin by
-installing the new tag explicitly. For a local artifact, pack the new version
-and install it again with `npm-pack:`.
+For a later GitHub-source version, check out its reviewed tag, repeat the build,
+checks, and `npm pack` steps above, then install the newly named tarball with
+`npm-pack:` and `--force`. Restart the Gateway if it is unmanaged and repeat the
+runtime verification. The generic `plugins update` command is not the update
+path for this locally built artifact flow.
 
 ## Uninstall
 
