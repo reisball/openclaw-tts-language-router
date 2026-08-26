@@ -1,5 +1,8 @@
 # OpenClaw TTS Language Router
 
+[![CI](https://github.com/reisball/openclaw-tts-language-router/actions/workflows/ci.yml/badge.svg)](https://github.com/reisball/openclaw-tts-language-router/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 `openclaw-tts-language-router` is a plugin for **OpenClaw 2026.8.x**, starting
 with `2026.8.1-beta.2`, with two independent layers:
 
@@ -12,22 +15,65 @@ The second layer is enabled by selecting `tts-language-router`; the first is
 disabled by default. A model that does not follow an inbound instruction still
 gets a voice matching what it actually wrote.
 
-## API decision
+This repository is the canonical development source. The package is **not
+published to ClawHub or npm yet**, so the install paths below are the git-ref
+and local-artifact flows.
 
-This plugin does **not** delegate to arbitrary registered OpenClaw speech
-providers. In the 2026.8.x API, provider registration (`api.registerSpeechProvider`) and
-the provider type are public contracts, but the registry lookup/delegation
-helpers are private-local SDK surfaces. This package therefore has no registry
-lookup, no private SDK subpath imports, and no copied internal helpers.
+## Requirements
 
-Each backend is an explicit `openai-compatible` profile containing the full
-`/audio/speech` endpoint, its credential (if any), defaults, and declared
-streaming/telephony capabilities. Routes reference profile names, so a shared
-credential or endpoint is configured once rather than repeated per language.
+- **OpenClaw** in the range `>=2026.8.1-beta.2 <2026.9.0`. The package is built
+  and tested against the `2026.8.1-beta.2` plugin SDK and has been run against a
+  `2026.8.1-beta.3` host. Compatibility outside that range is untested and not
+  claimed.
+- **Node.js** matching the same range OpenClaw supports: `>=22.22.3 <23`,
+  `>=24.15.0 <25`, or `>=25.9.0`. Installing from a git ref also needs npm 10 or
+  newer, because the package is compiled from TypeScript during install.
+- **At least one OpenAI-compatible `/audio/speech` backend** you can reach from
+  the OpenClaw host, plus its credential if it requires one.
+- **Optional:** the system `opus-tools` package, only if you enable native
+  Telegram voice-note transcoding (see below). The plugin ships no runtime
+  dependency and downloads no binary.
 
-## Configuration
+## Install
 
-Install with the normal OpenClaw plugin flow and select `tts-language-router`:
+Both paths install non-ClawHub sources, so a noninteractive install needs
+`--force` after you have reviewed and trust the source.
+
+### From a GitHub tag or ref
+
+```bash
+openclaw plugins install git:github.com/reisball/openclaw-tts-language-router@v0.1.0 --force
+```
+
+Pin a tag or commit rather than a branch. OpenClaw clones the ref and runs the
+normal package-manager install, which compiles `dist/` through this package's
+`prepare` script; nothing pre-built is committed to the repository.
+
+### From a local npm-pack artifact
+
+Use this to review, test, and install the exact artifact yourself:
+
+```bash
+git clone https://github.com/reisball/openclaw-tts-language-router.git
+cd openclaw-tts-language-router
+npm ci
+npm run check            # full gate, including the packed-install smoke test
+npm pack                 # writes openclaw-tts-language-router-<version>.tgz
+
+openclaw plugins install npm-pack:"$PWD/openclaw-tts-language-router-0.1.0.tgz" --force
+```
+
+`npm-pack:` uses the same managed npm project path as a registry install, so it
+is the closest local equivalent to a published package.
+
+## Enable and configure
+
+A newly installed plugin that still needs configuration stays disabled. Add the
+configuration below to your OpenClaw config, then enable the plugin:
+
+```bash
+openclaw plugins enable openclaw-tts-language-router
+```
 
 ```json5
 {
@@ -52,8 +98,9 @@ Install with the normal OpenClaw plugin flow and select `tts-language-router`:
               endpoint: "https://tts.example.invalid/v1/audio/speech",
               model: "multilingual-tts-v1",
               voice: "narrator",
-              // Lemonade/OpenMOSS emits WAV. Transcode only voice-note requests
-              // to native Telegram Ogg/Opus using this host's system opusenc.
+              // A backend that emits WAV can transcode only voice-note
+              // requests to native Telegram Ogg/Opus using this host's
+              // system opusenc.
               voiceNoteResponseFormat: "wav",
               voiceNoteTranscode: {
                 outputFormat: "opus",
@@ -80,6 +127,9 @@ Install with the normal OpenClaw plugin flow and select `tts-language-router`:
 }
 ```
 
+The `hooks` permissions are only needed for the optional inbound layer. Omit
+`inboundLanguage` and those permissions if you want speech routing alone.
+
 `de`, `en`, `es`, `zh`, and `fallback` are required. `zh-CN` and `zh-TW` are
 optional: a detected locale uses its explicit route when present, otherwise it
 uses the required base `zh` route. Global `fallback` is reserved for ambiguous
@@ -91,11 +141,66 @@ can set optional headers and request overrides, declares `streaming: true` to
 enable response streaming, and declares a PCM or μ-law telephony format plus
 sample rate to enable telephony.
 
-### Native Telegram voice notes (optional)
+Keep credentials in the profile, not in routes, and prefer an
+environment-variable reference where your host supports one.
+
+## Verify
+
+Installing or removing plugin code needs a Gateway restart; a managed Gateway
+with config reload restarts itself.
+
+```bash
+openclaw gateway restart                # only if your Gateway is unmanaged
+openclaw plugins list --json | jq '.plugins[] | select(.id == "openclaw-tts-language-router")'
+openclaw plugins inspect openclaw-tts-language-router --runtime --json
+```
+
+`plugins list` is a cold inventory check. `inspect --runtime` is the one that
+proves the running module registered its surfaces: expect the
+`tts-language-router` speech provider, and — only when `inboundLanguage.enabled`
+is `true` — a `before_prompt_build` hook. Then send a message in a language you
+routed and confirm the reply audio uses that language's voice.
+
+## Update
+
+```bash
+openclaw plugins update openclaw-tts-language-router --dry-run
+openclaw plugins update openclaw-tts-language-router
+```
+
+A git install re-resolves its recorded source and ref, so move the pin by
+installing the new tag explicitly. For a local artifact, pack the new version
+and install it again with `npm-pack:`.
+
+## Uninstall
+
+```bash
+openclaw plugins uninstall openclaw-tts-language-router --dry-run
+openclaw plugins uninstall openclaw-tts-language-router
+```
+
+This removes the install record, the plugin's config entry, and its managed
+files. Afterwards, point `tts.provider` at another provider (or remove the
+setting) so speech synthesis has a valid target.
+
+## API decision
+
+This plugin does **not** delegate to arbitrary registered OpenClaw speech
+providers. In the 2026.8.x API, provider registration (`api.registerSpeechProvider`) and
+the provider type are public contracts, but the registry lookup/delegation
+helpers are private-local SDK surfaces. This package therefore has no registry
+lookup, no private SDK subpath imports, and no copied internal helpers.
+
+Each backend is an explicit `openai-compatible` profile containing the full
+`/audio/speech` endpoint, its credential (if any), defaults, and declared
+streaming/telephony capabilities. Routes reference profile names, so a shared
+credential or endpoint is configured once rather than repeated per language.
+
+## Native Telegram voice notes (optional)
 
 By default, voice notes retain the backend response exactly as before. To
-produce a native Telegram voice message from a backend such as OpenMOSS that
-returns WAV, set both `voiceNoteResponseFormat` (the backend source format) and
+produce a native Telegram voice message from a backend that returns WAV, set
+both `voiceNoteResponseFormat` (the backend source format) and
 `voiceNoteTranscode`. The source format must be `wav`; the latter has one fixed
 `outputFormat: "opus"`, an optional direct executable `opusencPath` (default
 `opusenc`), and an optional `bitrateKbps` from 6 to 128 (default 32). The plugin
@@ -106,19 +211,18 @@ uses a 48 kHz codec clock, but decoders determine their actual presentation rate
 the plugin makes no stronger decoded-rate promise. It reports
 `outputFormat: "opus"`, `.opus`, and `voiceCompatible: true` to OpenClaw.
 
-Ubuntu 24.04 requires the system `opus-tools` package (the approved minimal
-simulation was `opus-tools` plus five codec/container libraries and zero
-upgrades). The plugin adds no production dependency, does not download a
-binary, and never uses a shell. Its unique process-owned temporary directory is
-removed on success, failure, timeout, and cancellation. The buffered path caps
-backend source audio at 16 MiB, generated audio at 2 MiB, and `opusenc`
-diagnostics at 16 KiB. A missing/unexecutable `opusenc`, encoding failure,
-timeout, invalid/empty media, or cap violation fails with the normal sanitized
-provider error—there is no WAV fallback and no backend retry. The complete
-request timeout covers backend receipt, buffering, and conversion. Streaming
-voice-note synthesis is rejected while this option is enabled because a
-streaming converter is not implemented; audio-file streaming and telephony
-behavior are otherwise unchanged.
+This path requires the host's system `opus-tools` package (on Ubuntu 24.04,
+`opus-tools` plus its codec/container libraries). The plugin adds no production
+dependency, does not download a binary, and never uses a shell. Its unique
+process-owned temporary directory is removed on success, failure, timeout, and
+cancellation. The buffered path caps backend source audio at 16 MiB, generated
+audio at 2 MiB, and `opusenc` diagnostics at 16 KiB. A missing/unexecutable
+`opusenc`, encoding failure, timeout, invalid/empty media, or cap violation
+fails with the normal sanitized provider error—there is no WAV fallback and no
+backend retry. The complete request timeout covers backend receipt, buffering,
+and conversion. Streaming voice-note synthesis is rejected while this option is
+enabled because a streaming converter is not implemented; audio-file streaming
+and telephony behavior are otherwise unchanged.
 
 ## Inbound response-language guidance
 
@@ -184,11 +288,35 @@ only detected language/category/confidence and profile id.
 ## Development
 
 ```bash
-npm run lint
-npm run typecheck
-npm test
-npm run build
-npm run pack:check
-npm run audit:prod
+npm ci
 npm run check
 ```
+
+`npm run check` is the full gate. The individual steps are:
+
+```bash
+npm run lint            # eslint
+npm run typecheck       # tsc --noEmit
+npm test                # vitest
+npm run build           # tsc -p tsconfig.build.json
+npm run boundary:check  # public OpenClaw SDK boundary, against the packed artifact
+npm run pack:check      # npm pack --dry-run
+npm run install:smoke   # install the packed tarball and verify its contents
+npm run audit:prod      # npm audit --omit=dev --audit-level=high
+```
+
+`boundary:check` and `install:smoke` both operate on a real `npm pack` artifact
+in a temporary directory: the first proves no private SDK surface is imported,
+the second proves the tarball installs and ships compiled JavaScript,
+declarations, the manifest, README, license, and changelog. Transcoding tests
+inject a fake `opusenc`, so `opus-tools` is not needed to run the suite; one
+integration test self-skips without it. CI installs `opus-tools` and runs the
+same `npm run check` on every supported Node line. It publishes nothing.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request, and
+[SECURITY.md](SECURITY.md) for how to report a vulnerability privately.
+Released changes are listed in [CHANGELOG.md](CHANGELOG.md).
+
+## License
+
+[MIT](LICENSE)

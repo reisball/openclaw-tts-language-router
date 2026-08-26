@@ -3,12 +3,34 @@
   "version": "0.1.0",
   "description": "Opt-in inbound-language reply guidance and final-reply speech routing for OpenClaw 2026.8.x",
   "license": "MIT",
+  "homepage": "https://github.com/reisball/openclaw-tts-language-router#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/reisball/openclaw-tts-language-router.git"
+  },
+  "bugs": {
+    "url": "https://github.com/reisball/openclaw-tts-language-router/issues"
+  },
+  "keywords": [
+    "openclaw",
+    "openclaw-plugin",
+    "tts",
+    "text-to-speech",
+    "speech-provider",
+    "language-detection",
+    "multilingual",
+    "openai-compatible",
+    "telegram",
+    "voice-note",
+    "opus"
+  ],
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "files": [
     "dist",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE",
     "openclaw.plugin.json"
   ],
@@ -28,13 +50,15 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
+    "prepare": "npm run build",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "boundary:check": "node ./scripts/verify-package-boundary.mjs",
     "pack:check": "npm pack --dry-run",
+    "install:smoke": "node ./scripts/verify-packed-install.mjs",
     "audit:prod": "npm audit --omit=dev --audit-level=high",
-    "check": "npm run lint && npm run typecheck && npm test && npm run build && npm run boundary:check && npm run pack:check && npm run audit:prod"
+    "check": "npm run lint && npm run typecheck && npm test && npm run build && npm run boundary:check && npm run pack:check && npm run install:smoke && npm run audit:prod"
   },
   "peerDependencies": {
     "openclaw": ">=2026.8.1-beta.2 <2026.9.0"
