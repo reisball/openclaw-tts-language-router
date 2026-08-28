@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- OpenClaw SecretRef support for backend profile credentials. The manifest
+  declares `profiles.*.apiKey` and `profiles.*.headers.*` under
+  `configContracts.secretInputs` (expected resolved type: string), and
+  `uiHints` mark both credential surfaces as sensitive. An OpenClaw host that
+  supports manifest plugin secret inputs owns materialization at gateway
+  startup/reload; unresolved or malformed refs are host configuration/
+  materialization failures, never plugin diagnostics.
+
+### Changed
+
+- The cold config schema accepts either a plaintext string or a structured
+  SecretRef object (`{source, provider, id}`) for profile API keys and header
+  values, while surrounding object schemas stay strict.
+- Runtime parsing is fail-closed for credential values that reach the plugin
+  runtime: the plugin accepts only non-empty resolved strings, rejects blank
+  or non-string credential values (for example in plain-literal or
+  non-materialized invocation paths) without sending backend requests, and
+  its diagnostics name only the configuration path, never the credential
+  value. The plugin never sees or logs unresolved SecretRef objects; the
+  host owns that degradation surface. README and SECURITY documentation now
+  show real structured SecretRef examples instead of a vague
+  environment-reference note.
+
 ## [0.1.0] - 2026-08-26
 
 First public release. The plugin has been exercised against an OpenClaw

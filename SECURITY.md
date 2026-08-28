@@ -60,7 +60,43 @@ This plugin's own attack surface, in particular:
 
 - Backend credentials live in profile configuration. Keep the OpenClaw
   configuration file readable only by the account running the gateway, and
-  prefer an environment-variable reference where your host supports one.
+  prefer structured OpenClaw SecretRefs over plaintext so credential values do
+  not sit in `openclaw.json` at all:
+
+  ```json5
+  {
+    profiles: {
+      multilingual: {
+        kind: "openai-compatible",
+        endpoint: "https://tts.example.invalid/v1/audio/speech",
+        apiKey: { source: "env", provider: "default", id: "TTS_API_KEY" },
+        headers: {
+          "x-tenant": { source: "store", provider: "default", id: "TTS_TENANT_HEADER" }
+        },
+        model: "multilingual-tts-v1",
+        voice: "narrator"
+      }
+    }
+  }
+  ```
+
+  The plugin (in the upcoming release; not part of v0.1.0) declares
+  `profiles.*.apiKey` and `profiles.*.headers.*` under
+  `configContracts.secretInputs` in its manifest. A host that supports
+  manifest plugin secret inputs owns their materialization at gateway
+  startup/reload and hands the plugin plain strings; the plugin performs no
+  SecretRef resolution itself and is never handed an unresolved ref, so
+  whether an unresolved or malformed ref blocks startup or degrades a
+  surfaced owner is a host configuration/materialization decision owned by
+  OpenClaw — not a plugin diagnostic. The plugin's own fail-closed validation
+  applies only to credential values that actually reach the plugin runtime,
+  such as blank or non-string values in a plain-literal configuration or in
+  non-materialized invocation paths: those are rejected without sending a
+  synthesis request, and the plugin error names only the configuration path,
+  never the credential value. Neither the host degradation warnings nor
+  plugin errors expose resolved or unresolved ref contents. The
+  authoritative SecretRef contract is documented in the OpenClaw source
+  repository (see the plugin README for the exact files).
 - `debug: true` logs routing metadata only, but that metadata still reveals
   which language and profile handled a turn. Leave it off in production unless
   you are actively diagnosing routing.

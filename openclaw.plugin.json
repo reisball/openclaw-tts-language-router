@@ -9,6 +9,32 @@
   "contracts": {
     "speechProviders": ["tts-language-router"]
   },
+  "configContracts": {
+    "secretInputs": {
+      "paths": [
+        {
+          "path": "profiles.*.apiKey",
+          "expected": "string"
+        },
+        {
+          "path": "profiles.*.headers.*",
+          "expected": "string"
+        }
+      ]
+    }
+  },
+  "uiHints": {
+    "profiles.*.apiKey": {
+      "label": "Backend API key",
+      "help": "Backend credential: a plaintext string or an OpenClaw SecretRef ({source, provider, id}) materialized by the host before the plugin runs.",
+      "sensitive": true
+    },
+    "profiles.*.headers.*": {
+      "label": "Backend header value",
+      "help": "Backend header value: a plaintext string or an OpenClaw SecretRef ({source, provider, id}) materialized by the host before the plugin runs.",
+      "sensitive": true
+    }
+  },
   "configSchema": {
     "type": "object",
     "additionalProperties": false,
@@ -62,6 +88,22 @@
       }
     },
     "$defs": {
+      "secretInputValue": {
+        "anyOf": [
+          {"type": "string"},
+          {"$ref": "#/$defs/secretRef"}
+        ]
+      },
+      "secretRef": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["source", "provider", "id"],
+        "properties": {
+          "source": {"enum": ["env", "file", "exec", "store"]},
+          "provider": {"type": "string", "minLength": 1},
+          "id": {"type": "string", "minLength": 1}
+        }
+      },
       "route": {
         "type": "object",
         "additionalProperties": false,
@@ -85,8 +127,13 @@
         "properties": {
           "kind": {"const": "openai-compatible"},
           "endpoint": {"type": "string", "format": "uri", "description": "Full OpenAI-compatible /audio/speech endpoint."},
-          "apiKey": {"type": "string", "description": "Optional backend credential; reference an environment variable where supported."},
-          "headers": {"type": "object", "additionalProperties": {"type": "string"}},
+          "apiKey": {
+            "anyOf": [
+              {"type": "string", "description": "Plaintext backend credential."},
+              {"$ref": "#/$defs/secretRef", "description": "OpenClaw SecretRef materialized to a string by the host before the plugin runtime runs."}
+            ]
+          },
+          "headers": {"type": "object", "additionalProperties": {"$ref": "#/$defs/secretInputValue"}},
           "model": {"type": "string", "minLength": 1},
           "voice": {"type": "string", "minLength": 1},
           "responseFormat": {"enum": ["mp3", "opus", "wav", "aac", "flac", "pcm", "ulaw"]},

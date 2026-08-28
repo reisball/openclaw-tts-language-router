@@ -48,6 +48,37 @@ export function asRecord(value: unknown): UnknownRecord | undefined {
     : undefined;
 }
 
+const SECRET_REF_SOURCES = new Set(["env", "file", "exec", "store"]);
+
+function isPlausibleSecretRef(value: unknown): boolean {
+  const record = asRecord(value);
+  if (!record) return false;
+  return (
+    typeof record.source === "string" &&
+    SECRET_REF_SOURCES.has(record.source) &&
+    typeof record.provider === "string" &&
+    record.provider.trim() !== "" &&
+    typeof record.id === "string" &&
+    record.id.trim() !== ""
+  );
+}
+
+/**
+ * Reads one credential value after OpenClaw SecretRef materialization.
+ * Accepts only plaintext strings and non-empty resolved strings; an
+ * unresolved or malformed object fails closed. Diagnostics never include the
+ * credential value or object content. In production only the host resolves
+ * SecretRefs; an export never sees a post-materialization ref object.
+ */
+function resolvedCredentialString(value: unknown, path: string): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value === "string" && value.trim() !== "") return value;
+  const detail = isPlausibleSecretRef(value)
+    ? "unresolved or non-string SecretRef"
+    : "unsupported credential value";
+  throw new Error(`${path}: ${detail}.`);
+}
+
 function optionalNonEmptyString(value: unknown, path: string): string | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== "string" || value.trim() === "") {
@@ -88,13 +119,23 @@ function parseFormat(value: unknown, path: string): SpeechFormat | undefined {
   return format as SpeechFormat | undefined;
 }
 
+/**
+ * Parses materialized header map values. Header entries are credential
+ * fields: a configured header whose value is missing, empty, or not a
+ * non-empty string fails closed — it is never silently dropped or accepted.
+ * Diagnostics never echo the header value or SecretRef object content.
+ */
 function parseStringMap(value: unknown, path: string): Record<string, string> | undefined {
   if (value === undefined) return undefined;
   const record = asRecord(value);
-  if (!record || Object.values(record).some((item) => typeof item !== "string")) {
-    throw new Error(`${path} must be an object with string values.`);
-  }
-  return Object.fromEntries(Object.entries(record).map(([key, item]) => [key, item as string]));
+  if (!record) throw new Error(`${path} must be an object with non-empty string values.`);
+  return Object.fromEntries(
+    Object.entries(record).map(([key, item]) => {
+      if (item === undefined) throw new Error(`${path}.${key}: missing credential value.`);
+      const resolved = resolvedCredentialString(item, `${path}.${key}`);
+      return [key, resolved as string];
+    })
+  );
 }
 
 function parseVoiceNoteTranscode(value: unknown, sourceFormat: SpeechFormat | undefined, path: string): BackendProfile["voiceNoteTranscode"] | undefined {
@@ -137,7 +178,7 @@ function parseProfile(value: unknown, path: string): BackendProfile {
   } catch {
     throw new Error(`${path}.endpoint must be an absolute http(s) URL.`);
   }
-  const apiKey = optionalNonEmptyString(record.apiKey, `${path}.apiKey`);
+  const apiKey = resolvedCredentialString(record.apiKey, `${path}.apiKey`);
   const headers = parseStringMap(record.headers, `${path}.headers`);
   const profileOverrides = record.overrides === undefined ? undefined : asRecord(record.overrides);
   if (record.overrides !== undefined && !profileOverrides) throw new Error(`${path}.overrides must be an object when provided.`);

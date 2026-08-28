@@ -81,17 +81,25 @@ openclaw plugins enable openclaw-tts-language-router
           allowConversationAccess: true,
           allowPromptInjection: true
         },
-        config: {
-          inboundLanguage: {
-            enabled: true,
-            agentIds: ["support-agent"]
-          },
-          profiles: {
-            multilingual: {
-              kind: "openai-compatible",
-              endpoint: "https://tts.example.invalid/v1/audio/speech",
-              model: "multilingual-tts-v1",
-              voice: "narrator",
+          config: {
+            inboundLanguage: {
+              enabled: true,
+              agentIds: ["support-agent"]
+            },
+            profiles: {
+              multilingual: {
+                kind: "openai-compatible",
+                endpoint: "https://tts.example.invalid/v1/audio/speech",
+                // Unreleased (planned for the next release): credential
+                // fields also accept an OpenClaw SecretRef object. The
+                // example below shows that upcoming form; plaintext strings
+                // stay valid on every released version.
+                apiKey: { source: "env", provider: "default", id: "TTS_API_KEY" },
+                headers: {
+                  "x-tenant": { source: "file", provider: "filemain", id: "/tts/tenantHeader" }
+                },
+                model: "multilingual-tts-v1",
+                voice: "narrator",
               // A backend that emits WAV can transcode only voice-note
               // requests to native Telegram Ogg/Opus using this host's
               // system opusenc.
@@ -135,8 +143,48 @@ can set optional headers and request overrides, declares `streaming: true` to
 enable response streaming, and declares a PCM or μ-law telephony format plus
 sample rate to enable telephony.
 
-Keep credentials in the profile, not in routes, and prefer an
-environment-variable reference where your host supports one.
+Keep credentials in the profile, not in routes.
+
+### SecretRefs for profile credentials (Unreleased)
+
+Planned for the next release — not part of the published v0.1.0 package;
+build from a source checkout containing this change to use it. Once released,
+`profiles.<id>.apiKey` and every value in `profiles.<id>.headers` will accept
+either a plaintext string or a structured OpenClaw SecretRef:
+
+```json5
+{
+  source: "env" | "file" | "exec" | "store",
+  provider: "default", // matches your secrets.providers entry
+  id: "...",           // env: "TTS_API_KEY"; file: "/tts/tenantHeader"; etc.
+}
+```
+
+The manifest (from this unreleased change) declares these paths under
+`configContracts.secretInputs`, and an OpenClaw host that supports manifest
+plugin secret inputs owns their materialization: at gateway startup/reload the
+host resolves each declared ref and substitutes a plain materialized string
+into the config before the plugin runtime runs. The plugin reads resolved
+values, not ref objects, and performs no SecretRef resolution itself. Whether
+an unresolved or malformed ref blocks startup or degrades a surfaced owner is
+a host configuration/materialization decision owned by OpenClaw, not a plugin
+diagnostic: the plugin is never handed an unresolved ref and never sees or
+logs ref objects. Separately, the plugin's own fail-closed validation applies
+to credential values that actually reach the plugin runtime — for example a
+blank or non-string value in a plain-literal configuration, in raw
+`providerConfig`-style invocation, or from any host path that delivers values
+without materialization: such values are rejected, never silently dropped,
+and the plugin error names only the configuration path, never the credential
+value. A plaintext string remains a valid input, but a SecretRef keeps the
+value out of `openclaw.json` and reduces its local exposure. The
+authoritative description of the SecretRef contract (`{source, provider, id}`
+per-source id grammars, `secrets.providers` setup, and host-side
+materialization and degradation behavior) lives in the OpenClaw source
+repository at `docs/gateway/secrets.md` ("SecretRef contract", "Runtime
+model") and `docs/plugins/manifest.md` ("configContracts reference"),
+matching the `openclaw` package version this plugin is built against; no
+stable public web anchor is cited here to avoid documenting host behavior
+that a future host release may change.
 
 ## Verify
 
