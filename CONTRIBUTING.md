@@ -20,8 +20,11 @@ npm run check
 
 `npm run check` is the full gate and must pass before a pull request is ready.
 It runs, in order: `lint`, `typecheck`, `test`, `build`, `boundary:check`,
-`pack:check`, `install:smoke`, and `audit:prod`. Individual scripts can be run
-on their own while iterating.
+`pack:check`, `install:smoke`, `host:beta3:smoke`, `peer:install:smoke`, and
+`audit:prod`. The beta.3 gate installs the actual tarball into isolated
+OpenClaw state, derives its config from the marked README example, and performs
+no synthesis request. Individual scripts can be run on their own while
+iterating.
 
 ## Ground rules
 

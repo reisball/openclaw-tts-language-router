@@ -47,6 +47,7 @@ jobs:
         run: npm ci
 
       # The repository's real gate: lint, typecheck, tests, build, packed
-      # boundary verification, pack dry run, packed-install smoke, prod audit.
+      # boundary verification, pack dry run, packed-install and exact beta.3
+      # host-contract smokes, exact latest-peer install, and prod audit.
       - name: Run quality gates
         run: npm run check

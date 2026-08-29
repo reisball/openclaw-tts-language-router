@@ -65,6 +65,11 @@ This plugin's own attack surface, in particular:
 
 ## Operator notes
 
+- CI exercises the packed artifact on exact `openclaw@2026.8.1-beta.3` with a
+  fresh home, state, config, cache, temp, and log tree. Only synthetic SecretRef
+  values are materialized; the loopback-only startup probe disables update and
+  hosted-catalog network work and makes no synthesis request. The gate cannot
+  inherit or contact an operator's Gateway state.
 - This package is not published on npm. During a controlled maintenance flow
   that updates the OpenClaw core or channel (including a host move from
   2026.8.x to 2026.9.x), do not let the host depend on a registry lookup for

@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `2026.9.1-beta.1`.
 - Automated compatibility and peer-install coverage for the latest verified
   OpenClaw version.
+- An exact `openclaw@2026.8.1-beta.3` packed-artifact host-contract smoke gate
+  for cold discovery, manifest and documented-config validation, synthetic
+  SecretRef materialization, provider registration, and conditional hook
+  registration in fully isolated host state.
 
 ### Fixed
 

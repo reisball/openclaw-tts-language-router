@@ -57,9 +57,10 @@
     "boundary:check": "node ./scripts/verify-package-boundary.mjs",
     "pack:check": "npm pack --dry-run",
     "install:smoke": "node ./scripts/verify-packed-install.mjs",
+    "host:beta3:smoke": "node ./scripts/verify-beta3-host-contract.mjs",
     "peer:install:smoke": "node ./scripts/verify-peer-install.mjs",
     "audit:prod": "npm audit --omit=dev --audit-level=high",
-    "check": "npm run lint && npm run typecheck && npm test && npm run build && npm run boundary:check && npm run pack:check && npm run install:smoke && npm run peer:install:smoke && npm run audit:prod"
+    "check": "npm run lint && npm run typecheck && npm test && npm run build && npm run boundary:check && npm run pack:check && npm run install:smoke && npm run host:beta3:smoke && npm run peer:install:smoke && npm run audit:prod"
   },
   "peerDependencies": {
     "openclaw": ">=2026.8.1-beta.2 <2026.9.0 || 2026.9.1-beta.1"

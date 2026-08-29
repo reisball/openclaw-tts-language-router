@@ -68,65 +68,103 @@ configuration below to your OpenClaw config, then enable the plugin:
 openclaw plugins enable openclaw-tts-language-router
 ```
 
-```json5
+<!-- beta3-host-contract-config:start -->
+```json
 {
-  plugins: {
-    entries: {
+  "secrets": {
+    "providers": {
+      "default": {
+        "source": "env",
+        "allowlist": [
+          "TTS_ROUTER_SMOKE_API_KEY",
+          "TTS_ROUTER_SMOKE_TENANT"
+        ]
+      }
+    },
+    "defaults": {
+      "env": "default"
+    }
+  },
+  "plugins": {
+    "allow": [
+      "openclaw-tts-language-router"
+    ],
+    "entries": {
       "openclaw-tts-language-router": {
-        enabled: true,
-        // Required by OpenClaw for an external plugin that reads the prompt
-        // and appends one turn-scoped system context.
-        hooks: {
-          allowConversationAccess: true,
-          allowPromptInjection: true
+        "enabled": true,
+        "hooks": {
+          "allowConversationAccess": true,
+          "allowPromptInjection": true
         },
-          config: {
-            inboundLanguage: {
-              enabled: true,
-              agentIds: ["support-agent"]
-            },
-            profiles: {
-              multilingual: {
-                kind: "openai-compatible",
-                endpoint: "https://tts.example.invalid/v1/audio/speech",
-                // Unreleased (planned for the next release): credential
-                // fields also accept an OpenClaw SecretRef object. The
-                // example below shows that upcoming form; plaintext strings
-                // stay valid on every released version.
-                apiKey: { source: "env", provider: "default", id: "TTS_API_KEY" },
-                headers: {
-                  "x-tenant": { source: "file", provider: "filemain", id: "/tts/tenantHeader" }
-                },
-                model: "multilingual-tts-v1",
-                voice: "narrator",
-              // A backend that emits WAV can transcode only voice-note
-              // requests to native Telegram Ogg/Opus using this host's
-              // system opusenc.
-              voiceNoteResponseFormat: "wav",
-              voiceNoteTranscode: {
-                outputFormat: "opus",
-                // opusencPath: "/usr/bin/opusenc", // defaults to "opusenc"
-                bitrateKbps: 32
+        "config": {
+          "inboundLanguage": {
+            "enabled": true,
+            "agentIds": [
+              "support-agent"
+            ]
+          },
+          "profiles": {
+            "multilingual": {
+              "kind": "openai-compatible",
+              "endpoint": "https://tts.example.invalid/v1/audio/speech",
+              "apiKey": {
+                "source": "env",
+                "provider": "default",
+                "id": "TTS_ROUTER_SMOKE_API_KEY"
               },
-              streaming: true,
-              telephony: { responseFormat: "pcm", sampleRate: 8000 }
+              "headers": {
+                "x-tenant": {
+                  "source": "env",
+                  "provider": "default",
+                  "id": "TTS_ROUTER_SMOKE_TENANT"
+                }
+              },
+              "model": "multilingual-tts-v1",
+              "voice": "narrator",
+              "streaming": true
             }
           },
-          routes: {
-            de: { profile: "multilingual", voice: "de-narrator" },
-            en: { profile: "multilingual", voice: "en-narrator" },
-            es: { profile: "multilingual", voice: "es-narrator" },
-            zh: { profile: "multilingual", voice: "zh-narrator" },
-            "zh-TW": { profile: "multilingual", voice: "zh-tw-narrator" }
+          "routes": {
+            "de": {
+              "profile": "multilingual",
+              "voice": "de-narrator"
+            },
+            "en": {
+              "profile": "multilingual",
+              "voice": "en-narrator"
+            },
+            "es": {
+              "profile": "multilingual",
+              "voice": "es-narrator"
+            },
+            "zh": {
+              "profile": "multilingual",
+              "voice": "zh-narrator"
+            },
+            "zh-TW": {
+              "profile": "multilingual",
+              "voice": "zh-tw-narrator"
+            }
           },
-          fallback: { profile: "multilingual" }
+          "fallback": {
+            "profile": "multilingual"
+          }
         }
       }
     }
   },
-  tts: { auto: "always", provider: "tts-language-router" }
+  "tts": {
+    "auto": "always",
+    "provider": "tts-language-router"
+  }
 }
 ```
+<!-- beta3-host-contract-config:end -->
+
+The `hooks` permissions are required because this example enables the optional
+inbound layer. Replace the two placeholder environment variable names and the
+`.invalid` endpoint with your own SecretRef provider inputs and trusted backend.
+The example is strict JSON so it can be used directly as `openclaw.json`.
 
 The `hooks` permissions are only needed for the optional inbound layer. Omit
 `inboundLanguage` and those permissions if you want speech routing alone.
@@ -391,18 +429,22 @@ npm run build           # tsc -p tsconfig.build.json
 npm run boundary:check  # public OpenClaw SDK boundary, against the packed artifact
 npm run pack:check      # npm pack --dry-run
 npm run install:smoke   # install the packed tarball and verify its contents
+npm run host:beta3:smoke  # exact beta.3 manifest/config/SecretRef host contract
 npm run peer:install:smoke  # fresh install with exact openclaw@2026.9.1-beta.1 peer, no ERESOLVE
 npm run audit:prod      # npm audit --omit=dev --audit-level=high
 ```
 
-`boundary:check`, `install:smoke`, and `peer:install:smoke` all operate on a
-real `npm pack` artifact in a temporary directory: the first proves no private
-SDK surface is imported, the second proves the tarball installs and ships
-compiled JavaScript, declarations, the manifest, README, license, and changelog,
-and the third installs it in a fresh consumer project next to the exact
-`openclaw@2026.9.1-beta.1` peer with standard npm resolution — proving the
-declared peer range does not cause `ERESOLVE` (it skips with a message when the
-registry is unreachable). Transcoding tests
+All four smoke commands operate on a real `npm pack` artifact in a temporary
+directory. The beta.3 host-contract smoke additionally installs the tarball
+through exact `openclaw@2026.8.1-beta.3`, validates the marked `openclaw.json`
+example above, requires persisted cold discovery, resolves only two synthetic
+SecretRefs, starts a loopback-only Gateway with every state/config/cache/temp/log
+path isolated and all update/catalog network work disabled, and checks runtime
+speech-provider plus enabled/disabled hook registration. It never synthesizes
+speech. The separate peer smoke remains pinned to exact
+`openclaw@2026.9.1-beta.1` with standard npm resolution. Registry-dependent
+smokes skip with a clear message only when the npm registry is unreachable.
+Transcoding tests
 inject a fake `opusenc`, so `opus-tools` is not needed to run the suite; one
 integration test self-skips without it. CI installs `opus-tools` and runs the
 same `npm run check` on every supported Node line. It publishes nothing.
