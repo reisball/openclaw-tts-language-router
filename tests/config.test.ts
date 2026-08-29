@@ -65,7 +65,27 @@ describe("backend endpoint policy", () => {
     ["https://secret@speech.example.test/v1/audio/speech"],
     ["http://key@127.0.0.1:8000/v1/audio/speech"]
   ])("rejects URL-embedded credentials %#", (endpoint) => {
-    expect(() => parseRouterConfig(config({ endpoint }))).toThrow("profiles.local.endpoint must not embed credentials in the URL.");
+    // The raw authority check fires first (an @ in the authority), so the
+    // surfaced diagnostic is the generic absolute-URL message; the value
+    // itself never appears in it.
+    expect(() => parseRouterConfig(config({ endpoint }))).toThrow("profiles.local.endpoint must be an absolute http(s) URL.");
+    expect(() => parseRouterConfig(config({ endpoint }))).not.toThrow(/user|pass|secret|key/);
+  });
+
+  it.each([
+    // Empty userinfo: the URL parser drops the segment on normalization, so
+    // the raw-value authority check must catch it before parsing.
+    ["https://@speech.example.test/v1/audio/speech"],
+    ["http://@127.0.0.1:8000/v1/audio/speech"],
+    // Literal ASCII tabs and spaces, anywhere in the value: the URL parser
+    // strips tabs and can collapse spaces, erasing the evidence.
+    ["https://sp\tech.example.test/v1/audio/speech"],
+    ["https://speech.example.test/v1/audio\tspeech"],
+    ["https://speech.example.test/v1 audio/speech"],
+    ["https://speech.example.test/v1/audio/speech "],
+    [" https://speech.example.test/v1/audio/speech"]
+  ])("rejects empty userinfo and whitespace smuggled into the raw endpoint value %#", (endpoint) => {
+    expect(() => parseRouterConfig(config({ endpoint }))).toThrow("profiles.local.endpoint must be an absolute http(s) URL.");
   });
 
   it.each([

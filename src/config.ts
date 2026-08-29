@@ -113,34 +113,46 @@ function parseFormat(value: unknown, path: string): SpeechFormat | undefined {
 }
 
 /**
+ * Raw-value shape the cold schema enforces with its pattern: a literal
+ * http(s) scheme prefix, then an authority free of whitespace and of any
+ * `@` (userinfo marker), then an optional path/query/fragment tail. Checked
+ * against the configured value itself — before URL normalization can strip
+ * ASCII tabs, collapse spaces, or drop an empty userinfo segment.
+ */
+const ENDPOINT_AUTHORITY_PATTERN = /^[hH][tT][tT][pP][sS]?:\/\/[^/?#\s@]+(?:[/?#][^\s]*)?$/u;
+
+/**
  * Fail-closed endpoint policy shared verbatim by cold manifest validation and
  * runtime validation: an endpoint must be an absolute http:// or https://
- * URL — never a relative URL, a protocol-relative URL, an embedded credential
- * (userinfo can smuggle a credential through a proxy), or any other scheme
- * (file:, data:, ws:, ...). Diagnostics carry only the configuration path,
- * never the configured value. HTTP remains intentionally configurable for
- * trusted loopback/LAN transports; every endpoint is operator-declared.
+ * URL — never a relative URL, a protocol-relative URL, whitespace-smuggled
+ * input, a userinfo segment of any kind (an empty `https://@host/...` or a
+ * URL-embedded credential, which can smuggle through a proxy), or any other
+ * scheme (file:, data:, ws:, ...). Diagnostics carry only the configuration
+ * path, never the configured value. HTTP remains intentionally configurable
+ * for trusted loopback/LAN transports; every endpoint is operator-declared.
  */
 export function validateEndpoint(value: unknown, path: string): string {
   if (typeof value !== "string" || value.trim() === "") {
     throw new Error(`${path} must be a non-empty string.`);
   }
+  // Enforce the manifest's authority/userinfo and whitespace constraints on
+  // the raw value first: the platform URL parser strips ASCII tabs, collapses
+  // spaces, and erases an empty userinfo, which would otherwise hide inputs
+  // the cold schema rejects. Only then parse the URL and confirm scheme,
+  // host, and absent credentials on the normalized result as well.
+  if (!ENDPOINT_AUTHORITY_PATTERN.test(value)) {
+    throw new Error(`${path} must be an absolute http(s) URL.`);
+  }
   let url: URL;
   try {
-    // Only an authority-form absolute URL is accepted: the URL constructor
-    // normalizes "https:host/path"-style shorthand as an opaque origin, so the
-    // configured value must also carry the literal "//" authority marker.
     url = new URL(value);
-    if (url.protocol !== "http:" && url.protocol !== "https:") {
-      throw new Error("scheme");
-    }
-    if (!/^[hH][tT][tT][pP][sS]?:\/\//u.test(value)) {
-      throw new Error("authority");
-    }
-    if (url.host === "") {
-      throw new Error("host");
-    }
   } catch {
+    throw new Error(`${path} must be an absolute http(s) URL.`);
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new Error(`${path} must be an absolute http(s) URL.`);
+  }
+  if (url.host === "") {
     throw new Error(`${path} must be an absolute http(s) URL.`);
   }
   if (url.username !== "" || url.password !== "") {

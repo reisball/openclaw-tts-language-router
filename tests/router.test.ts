@@ -495,6 +495,49 @@ describe("language router speech provider", () => {
     expect(tracked.cancelled()).toBe(true);
   });
 
+  it.each([300, 304, 305, 306, 310, 321, 350, 381, 399])("rejects the non-enumerated 3xx status %d even when the transport reports ok", async (status) => {
+    // A contract-valid injected transport can surface a non-canonical 3xx
+    // with ok: true; every 3xx must be rejected before the response is
+    // consumed as audio, with body cancellation and a sanitized error.
+    const tracked = openBody();
+    const fetch = vi.fn<FetchLike>().mockResolvedValue({
+      ok: true,
+      status,
+      headers: fetchHeaders({ "content-type": "audio/mpeg", "content-length": "3" }),
+      body: tracked.body
+    });
+    const router = createTestRouter(fetch);
+
+    const failure = await router.synthesize(request(englishText)).then(
+      () => undefined,
+      (error: unknown) => error
+    );
+    expect((failure as Error).message).toBe('Synthesis through backend profile "default" failed for route "en".');
+    expect((failure as Error).message).not.toMatch(/redirect|location|target|3\d\d/i);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(tracked.cancelled()).toBe(true);
+  });
+
+  it("a non-enumerated 3xx with ok: true never yields audio bytes", async () => {
+    const tracked = queuedOpenBody([Buffer.from("stolen-audio")]);
+    const fetch = vi.fn<FetchLike>().mockResolvedValue({
+      ok: true,
+      status: 399,
+      headers: fetchHeaders({ "content-type": "audio/mpeg" }),
+      body: tracked.body
+    });
+    const router = createTestRouter(fetch);
+
+    const failure = await router.synthesize(request(englishText)).then(
+      () => undefined,
+      (error: unknown) => error
+    );
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).message).toBe('Synthesis through backend profile "default" failed for route "en".');
+    expect(tracked.cancelled()).toBe(true);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
   it("rejects a redirect seen at the transport boundary without a second request", async () => {
     const fetch = vi.fn<FetchLike>().mockImplementation((input, init) => {
       expect(init.redirect).toBe("error");

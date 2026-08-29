@@ -41,12 +41,14 @@ interface BackendResponse {
 
 /**
  * Backend HTTP redirects are always rejected, never followed — native fetch
- * refusal is primary (`redirect: "error"`) and a 3xx response status is a
+ * refusal is primary (`redirect: "error"`) and the full 3xx class is a
  * belt-and-suspenders guard for any transport that resolves without applying
- * that mode. No redirect target is resolved, and credentials or headers are
- * never re-sent to any other origin.
+ * that mode, including a 3xx reported with `ok: true`. No redirect target is
+ * resolved, and credentials or headers are never re-sent to any other origin.
  */
-const REDIRECT_STATES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
+function isRedirectStatus(status: number): boolean {
+  return status >= 300 && status < 400;
+}
 
 const EXTENSIONS: Readonly<Record<SpeechFormat, string>> = {
   mp3: ".mp3",
@@ -137,7 +139,7 @@ export function createLanguageRouterProvider(dependencies: RouterDependencies): 
         signal: AbortSignal.timeout(timeoutMs),
         redirect: "error"
       });
-      if (REDIRECT_STATES.has(response.status)) {
+      if (isRedirectStatus(response.status)) {
         await discardBody(response, deadline);
         throw new Error("backend redirect");
       }
