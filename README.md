@@ -21,14 +21,20 @@ tarball from the GitHub source, then give that artifact to OpenClaw.
 
 ## Requirements
 
-- **OpenClaw** in the range `>=2026.8.1-beta.2 <2026.10.0`. The package is built
-  and tested against the `2026.9.1-beta.1` plugin SDK. It has been run against
-  `2026.8.1-beta.2` and `2026.8.1-beta.3` hosts, and the `2026.9.1-beta.1`
-  plugin SDK surface (`plugin-sdk/plugin-entry`, `plugin-sdk/core`,
-  `SpeechProviderPlugin`, `registerSpeechProvider`, and the
+- **OpenClaw** in the peer range `>=2026.8.1-beta.2 <2026.9.0` or exactly
+  `2026.9.1-beta.1` (npm SemVer prerelease rules require the union: a
+  prerelease only satisfies a comparator on the same `major.minor.patch`
+  tuple, so a single bounded range cannot admit both host lines). The package
+  is built and tested against the `2026.9.1-beta.1` plugin SDK. It has been
+  run against `2026.8.1-beta.2` and `2026.8.1-beta.3` hosts, and the
+  `2026.9.1-beta.1` plugin SDK surface (`plugin-sdk/plugin-entry`,
+  `plugin-sdk/core`, `SpeechProviderPlugin`, `registerSpeechProvider`, and the
   `before_prompt_build` agent hook) is verified to match the contract this
-  plugin compiles against. Compatibility outside that range is untested and not
-  claimed.
+  plugin compiles against. The host-facing `openclaw.compat.pluginApi`
+  declaration is `>=2026.8.1-beta.2 <2026.10.0`, which OpenClaw's own
+  compatibility check evaluates with prerelease-normalizing semantics that
+  admit both supported lines and exclude `2026.10.0` and later. Compatibility
+  outside those versions is untested and not claimed.
 - **Node.js** matching the same range OpenClaw supports: `>=22.22.3 <23`,
   `>=24.15.0 <25`, or `>=25.9.0`, plus npm 10 or newer to build and pack the
   artifact.
@@ -371,13 +377,18 @@ npm run build           # tsc -p tsconfig.build.json
 npm run boundary:check  # public OpenClaw SDK boundary, against the packed artifact
 npm run pack:check      # npm pack --dry-run
 npm run install:smoke   # install the packed tarball and verify its contents
+npm run peer:install:smoke  # fresh install with exact openclaw@2026.9.1-beta.1 peer, no ERESOLVE
 npm run audit:prod      # npm audit --omit=dev --audit-level=high
 ```
 
-`boundary:check` and `install:smoke` both operate on a real `npm pack` artifact
-in a temporary directory: the first proves no private SDK surface is imported,
-the second proves the tarball installs and ships compiled JavaScript,
-declarations, the manifest, README, license, and changelog. Transcoding tests
+`boundary:check`, `install:smoke`, and `peer:install:smoke` all operate on a
+real `npm pack` artifact in a temporary directory: the first proves no private
+SDK surface is imported, the second proves the tarball installs and ships
+compiled JavaScript, declarations, the manifest, README, license, and changelog,
+and the third installs it in a fresh consumer project next to the exact
+`openclaw@2026.9.1-beta.1` peer with standard npm resolution — proving the
+declared peer range does not cause `ERESOLVE` (it skips with a message when the
+registry is unreachable). Transcoding tests
 inject a fake `opusenc`, so `opus-tools` is not needed to run the suite; one
 integration test self-skips without it. CI installs `opus-tools` and runs the
 same `npm run check` on every supported Node line. It publishes nothing.

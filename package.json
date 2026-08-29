@@ -57,17 +57,20 @@
     "boundary:check": "node ./scripts/verify-package-boundary.mjs",
     "pack:check": "npm pack --dry-run",
     "install:smoke": "node ./scripts/verify-packed-install.mjs",
+    "peer:install:smoke": "node ./scripts/verify-peer-install.mjs",
     "audit:prod": "npm audit --omit=dev --audit-level=high",
-    "check": "npm run lint && npm run typecheck && npm test && npm run build && npm run boundary:check && npm run pack:check && npm run install:smoke && npm run audit:prod"
+    "check": "npm run lint && npm run typecheck && npm test && npm run build && npm run boundary:check && npm run pack:check && npm run install:smoke && npm run peer:install:smoke && npm run audit:prod"
   },
   "peerDependencies": {
-    "openclaw": ">=2026.8.1-beta.2 <2026.10.0"
+    "openclaw": ">=2026.8.1-beta.2 <2026.9.0 || 2026.9.1-beta.1"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.0",
     "@types/node": "^24.10.0",
+    "@types/semver": "7.7.1",
     "eslint": "^9.39.0",
     "openclaw": "2026.9.1-beta.1",
+    "semver": "7.8.5",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.46.2",
     "vitest": "^4.0.14"

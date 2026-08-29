@@ -16,14 +16,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `before_prompt_build` agent hook, which are structurally identical to the
   already-supported 2026.8.1-beta.2 contract). `peerDependencies.openclaw`,
   `openclaw.compat.pluginApi`, and the documented host range now cover
-  `>=2026.8.1-beta.2 <2026.10.0`, representing both the tested 2026.8.1 line
-  (run against beta.2/beta.3 hosts) and the tested 2026.9.1-beta.1 SDK. No
+  `>=2026.8.1-beta.2 <2026.10.0` for the host check, with the npm peer range
+  expressed as the exact union admitting the tested 2026.8.1 line (run against
+  beta.2/beta.3 hosts) and the tested 2026.9.1-beta.1 SDK. No
   source changes were required by the 2026.9 SDK.
 - Regression coverage for 2026.9 compatibility: the public-boundary suite now
   pins the exact dev SDK version in the lockfile and asserts the public
   entrypoints resolve from it, and the plugin integration suite asserts the
   2026.9.1-beta.1 package exports and declarations match the contract this
   plugin compiles against.
+
+### Fixed
+
+- `peerDependencies.openclaw` now declares
+  `>=2026.8.1-beta.2 <2026.9.0 || 2026.9.1-beta.1`. Under standard npm SemVer
+  prerelease rules, `2026.9.1-beta.1` cannot satisfy a plain range whose
+  comparators sit on other version tuples, so the previous
+  `>=2026.8.1-beta.2 <2026.10.0` made a fresh consumer install of the packed
+  plugin next to `openclaw@2026.9.1-beta.1` fail with `ERESOLVE`. The union
+  admits exactly the supported `2026.8.1-beta.2`/`beta.3` line and the tested
+  `2026.9.1-beta.1`, and excludes `2026.10.0` and later. The host-facing
+  `openclaw.compat.pluginApi` stays `>=2026.8.1-beta.2 <2026.10.0`, which
+  OpenClaw's own prerelease-normalizing compatibility check evaluates as
+  admitting both supported lines while excluding `2026.10.0` and later. A new
+  `peer:install:smoke` gate installs the packed artifact in a fresh consumer
+  project next to the exact `openclaw@2026.9.1-beta.1` peer with standard npm
+  resolution — no `--legacy-peer-deps`, `--force`, or omitted peers — and the
+  public-boundary suite now asserts the npm SemVer truth table of the peer
+  range and that the lockfile root peer metadata equals `package.json`'s.
 
 ### Upgrade notes
 

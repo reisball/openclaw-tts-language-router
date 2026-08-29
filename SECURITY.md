@@ -6,9 +6,9 @@ This project is at `0.1.0` and has a single supported line: the latest released
 version on the `main` branch. Fixes are delivered as new releases rather than
 backports.
 
-The plugin targets OpenClaw hosts in the range `>=2026.8.1-beta.2 <2026.10.0`.
-Reports against hosts outside that range are still welcome, but may be closed as
-out of scope.
+The plugin targets OpenClaw hosts in the peer range
+`>=2026.8.1-beta.2 <2026.9.0` or exactly `2026.9.1-beta.1`. Reports against
+other hosts are still welcome, but may be closed as out of scope.
 
 ## Reporting a vulnerability
 

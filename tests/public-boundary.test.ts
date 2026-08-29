@@ -32,11 +32,51 @@ describe("public 2026.8.x/2026.9.x SDK boundary", () => {
 
     const supportedRange = ">=2026.8.1-beta.2 <2026.10.0";
     expect(packageJson.openclaw.compat.pluginApi).toBe(supportedRange);
-    expect(packageJson.peerDependencies.openclaw).toBe(supportedRange);
+    expect(packageJson.peerDependencies.openclaw).toBe(">=2026.8.1-beta.2 <2026.9.0 || 2026.9.1-beta.1");
     expect(packageJson.openclaw.compat.minGatewayVersion).toBe("2026.8.1-beta.2");
     expect(packageJson.openclaw.build.openclawVersion).toBe("2026.9.1-beta.1");
     expect(packageJson.openclaw.build.pluginSdkVersion).toBe("2026.9.1-beta.1");
     expect(packageJson.devDependencies.openclaw).toBe("2026.9.1-beta.1");
+  });
+
+  it("declares an npm peer range whose standard SemVer semantics admit exactly the supported hosts", async () => {
+    const packageJson = JSON.parse(await readFile(join(process.cwd(), "package.json"), "utf8")) as {
+      peerDependencies: { openclaw: string };
+    };
+    const { satisfies } = await import("semver");
+
+    // npm resolves peers with standard node-semver, where a prerelease only
+    // satisfies a comparator sharing its [major, minor, patch] tuple. A single
+    // bounded range therefore cannot admit both the 2026.8.1-beta line and the
+    // 2026.9.1-beta.1 host; the union pins the tested 2026.9 prerelease
+    // exactly instead of widening to unrelated 2026.9.x prereleases.
+    const admitted = ["2026.8.1-beta.2", "2026.8.1-beta.3", "2026.9.1-beta.1"];
+    const excluded = [
+      "2026.8.1-beta.1",
+      "2026.9.0",
+      "2026.9.1-beta.2",
+      "2026.9.1",
+      "2026.10.0-beta.1",
+      "2026.10.0",
+      "2027.0.0"
+    ];
+    for (const version of admitted) {
+      expect(satisfies(version, packageJson.peerDependencies.openclaw), `${version} must satisfy the npm peer range`).toBe(true);
+    }
+    for (const version of excluded) {
+      expect(satisfies(version, packageJson.peerDependencies.openclaw), `${version} must not satisfy the npm peer range`).toBe(false);
+    }
+  });
+
+  it("keeps package-lock.json root peer metadata synchronized with package.json", async () => {
+    const packageJson = JSON.parse(await readFile(join(process.cwd(), "package.json"), "utf8")) as {
+      peerDependencies: { openclaw: string };
+    };
+    const lockfile = JSON.parse(await readFile(join(process.cwd(), "package-lock.json"), "utf8")) as {
+      packages?: Record<string, { peerDependencies?: { openclaw?: string } }>;
+    };
+
+    expect(lockfile.packages?.[""]?.peerDependencies?.openclaw).toBe(packageJson.peerDependencies.openclaw);
   });
 
   it("builds and resolves against the exact 2026.9.1-beta.1 development SDK", async () => {
