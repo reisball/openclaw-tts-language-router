@@ -4,6 +4,7 @@ import { audioResponseStream, discardBody, MAX_AUDIO_RESPONSE_BYTES, readAudioRe
 import type { BoundedAudioStream, FetchLike, FetchResponse } from "./audio.js";
 import type { BackendProfile, RouteConfig, RouterConfig, SpeechFormat, UnknownRecord } from "./config.js";
 import { resolveRouterConfig, routeOverrides } from "./config.js";
+import { validateEndpoint } from "./config.js";
 import type { RouteKey } from "./constants.js";
 import { ROUTER_PROVIDER_ID } from "./constants.js";
 import { detectReplyLanguage } from "./detect.js";
@@ -37,6 +38,15 @@ interface BackendResponse {
   response: FetchResponse;
   format: SpeechFormat;
 }
+
+/**
+ * Backend HTTP redirects are always rejected, never followed — native fetch
+ * refusal is primary (`redirect: "error"`) and a 3xx response status is a
+ * belt-and-suspenders guard for any transport that resolves without applying
+ * that mode. No redirect target is resolved, and credentials or headers are
+ * never re-sent to any other origin.
+ */
+const REDIRECT_STATES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
 
 const EXTENSIONS: Readonly<Record<SpeechFormat, string>> = {
   mp3: ".mp3",
@@ -119,12 +129,18 @@ export function createLanguageRouterProvider(dependencies: RouterDependencies): 
     try {
       const timeoutMs = remainingTimeout(deadline);
       if (timeoutMs <= 0) throw new Error("deadline exceeded");
-      const response = await dependencies.fetch(selected.profile.endpoint, {
+      const endpoint = validateEndpoint(selected.profile.endpoint, `profiles.${selected.profileId}.endpoint`);
+      const response = await dependencies.fetch(endpoint, {
         method: "POST",
         headers: headers(selected.profile),
         body: requestBody(req, selected.profile, selected.route, format),
-        signal: AbortSignal.timeout(timeoutMs)
+        signal: AbortSignal.timeout(timeoutMs),
+        redirect: "error"
       });
+      if (REDIRECT_STATES.has(response.status)) {
+        await discardBody(response, deadline);
+        throw new Error("backend redirect");
+      }
       if (!response.ok) {
         await discardBody(response, deadline);
         throw new Error(`HTTP ${response.status}`);

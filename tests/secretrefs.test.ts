@@ -46,6 +46,46 @@ describe("manifest SecretRef contract", () => {
     expect(paths).toHaveLength(2);
   });
 
+  it("cold schema restricts profile endpoints to absolute direct http(s) URLs", async () => {
+    const manifest = await readManifest();
+    const defs = manifest.configSchema.$defs as Record<string, Record<string, unknown>>;
+    const endpoint = (defs.profile as { properties: Record<string, Record<string, unknown>> }).properties.endpoint;
+    expect(endpoint?.type).toBe("string");
+    expect(endpoint?.format).toBeUndefined();
+    const pattern = new RegExp(String(endpoint?.pattern));
+    for (const accepted of [
+      "https://speech.example.test/v1/audio/speech",
+      "http://127.0.0.1:8000/v1/audio/speech",
+      "http://[::1]:8000/v1/audio/speech",
+      "http://localhost:8000/v1/audio/speech",
+      "HTTP://Speech.Example.test:8080/v1/audio/speech"
+    ]) {
+      expect(pattern.test(accepted), `${accepted} must pass the cold pattern`).toBe(true);
+    }
+    for (const rejected of [
+      "/v1/audio/speech",
+      "speech.example.test/v1/audio/speech",
+      "//speech.example.test/v1/audio/speech",
+      "ftp://speech.example.test/v1/audio/speech",
+      "file:///etc/passwd",
+      "data:text/plain,hello",
+      "javascript:alert(1)",
+      "ws://speech.example.test/v1",
+      "wss://speech.example.test/v1",
+      "mailto:admin@example.test",
+      "about:blank",
+      "blob:https://speech.example.test/uuid",
+      "https:/speech.example.test/v1",
+      "https:speech.example.test/v1",
+      "https://user:pass@speech.example.test/v1",
+      "https://secret@speech.example.test/v1",
+      "",
+      "   "
+    ]) {
+      expect(pattern.test(rejected), `${rejected} must fail the cold pattern`).toBe(false);
+    }
+  });
+
   it("keeps one declared owner behavior supported by the host (no invalid ownerKind)", async () => {
     const manifest = await readManifest();
     for (const entry of manifest.configContracts?.secretInputs?.paths ?? []) {

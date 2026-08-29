@@ -16,6 +16,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Hardened the backend endpoint and redirect policy. Cold manifest validation
+  and runtime validation now agree that a profile `endpoint` must be an
+  absolute `http://` or `https://` URL: relative URLs, protocol-relative URLs,
+  every other scheme, and URL-embedded credentials fail closed before any
+  synthesis request is sent. Backend HTTP redirects are rejected by default
+  and never followed — same-origin or cross-origin, any 3xx status — through
+  native fetch redirect refusal plus a redirect-status guard; a redirect
+  becomes the sanitized provider error, the `Location` target is never
+  resolved or exposed, and no second request is made, so configured
+  credentials and headers are only ever sent to the declared endpoint.
+  Intentional direct HTTP support for trusted loopback/LAN backends and
+  direct HTTPS are unchanged, as are deadlines, bounded bodies, cleanup, and
+  sanitized errors.
 - The npm peer range now admits the latest verified OpenClaw version without
   `ERESOLVE`; a packed peer-install smoke test guards it.
 

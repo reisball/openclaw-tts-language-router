@@ -113,6 +113,43 @@ function parseFormat(value: unknown, path: string): SpeechFormat | undefined {
 }
 
 /**
+ * Fail-closed endpoint policy shared verbatim by cold manifest validation and
+ * runtime validation: an endpoint must be an absolute http:// or https://
+ * URL — never a relative URL, a protocol-relative URL, an embedded credential
+ * (userinfo can smuggle a credential through a proxy), or any other scheme
+ * (file:, data:, ws:, ...). Diagnostics carry only the configuration path,
+ * never the configured value. HTTP remains intentionally configurable for
+ * trusted loopback/LAN transports; every endpoint is operator-declared.
+ */
+export function validateEndpoint(value: unknown, path: string): string {
+  if (typeof value !== "string" || value.trim() === "") {
+    throw new Error(`${path} must be a non-empty string.`);
+  }
+  let url: URL;
+  try {
+    // Only an authority-form absolute URL is accepted: the URL constructor
+    // normalizes "https:host/path"-style shorthand as an opaque origin, so the
+    // configured value must also carry the literal "//" authority marker.
+    url = new URL(value);
+    if (url.protocol !== "http:" && url.protocol !== "https:") {
+      throw new Error("scheme");
+    }
+    if (!/^[hH][tT][tT][pP][sS]?:\/\//u.test(value)) {
+      throw new Error("authority");
+    }
+    if (url.host === "") {
+      throw new Error("host");
+    }
+  } catch {
+    throw new Error(`${path} must be an absolute http(s) URL.`);
+  }
+  if (url.username !== "" || url.password !== "") {
+    throw new Error(`${path} must not embed credentials in the URL.`);
+  }
+  return value;
+}
+
+/**
  * Parses header map values. Header entries are credential fields: a
  * configured header whose value is missing, empty, or not a non-empty string
  * fails closed — it is never silently dropped or accepted. Diagnostics never
@@ -160,16 +197,10 @@ function parseProfile(value: unknown, path: string): BackendProfile {
   if (record.kind !== "openai-compatible") {
     throw new Error(`${path}.kind must be "openai-compatible".`);
   }
-  const endpoint = optionalNonEmptyString(record.endpoint, `${path}.endpoint`);
+  const endpoint = validateEndpoint(record.endpoint, `${path}.endpoint`);
   const model = optionalNonEmptyString(record.model, `${path}.model`);
   const voice = optionalNonEmptyString(record.voice, `${path}.voice`);
-  if (!endpoint || !model || !voice) throw new Error(`${path} requires endpoint, model, and voice.`);
-  try {
-    const url = new URL(endpoint);
-    if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("bad protocol");
-  } catch {
-    throw new Error(`${path}.endpoint must be an absolute http(s) URL.`);
-  }
+  if (!model || !voice) throw new Error(`${path} requires endpoint, model, and voice.`);
   const apiKey = optionalCredentialString(record, "apiKey", path);
   const headers = parseStringMap(record.headers, `${path}.headers`);
   const profileOverrides = record.overrides === undefined ? undefined : asRecord(record.overrides);

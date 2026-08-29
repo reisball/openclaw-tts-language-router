@@ -452,4 +452,122 @@ describe("language router speech provider", () => {
     expect(tracked.cancelled()).toBe(true);
     expect(fetch).toHaveBeenCalledOnce();
   });
+
+  it("synthesizes through a configured direct HTTP loopback endpoint", async () => {
+    const fetch = vi.fn<FetchLike>().mockResolvedValue(response());
+    const router = createTestRouter(fetch);
+    const config = routerConfig({ profiles: profiles({ endpoint: "http://127.0.0.1:8000/v1/audio/speech" }) });
+
+    const result = await router.synthesize(request(englishText, config));
+
+    expect(fetch).toHaveBeenCalledWith("http://127.0.0.1:8000/v1/audio/speech", expect.objectContaining({ method: "POST" }));
+    expect(result.audioBuffer).toEqual(Buffer.from("audio"));
+  });
+
+  it("synthesizes through a configured direct HTTPS endpoint", async () => {
+    const fetch = vi.fn<FetchLike>().mockResolvedValue(response());
+    const router = createTestRouter(fetch);
+    const config = routerConfig({ profiles: profiles({ endpoint: "https://speech.example.test:8443/v1/audio/speech" }) });
+
+    const result = await router.synthesize(request(englishText, config));
+
+    expect(fetch).toHaveBeenCalledWith("https://speech.example.test:8443/v1/audio/speech", expect.objectContaining({ method: "POST" }));
+    expect(result.audioBuffer).toEqual(Buffer.from("audio"));
+  });
+
+  it.each([301, 302, 303, 307, 308])("rejects an HTTP %d redirect response without following it or leaking the target", async (status) => {
+    const tracked = openBody();
+    const fetch = vi.fn<FetchLike>().mockResolvedValue({
+      ok: false,
+      status,
+      headers: fetchHeaders(),
+      body: tracked.body
+    });
+    const router = createTestRouter(fetch);
+
+    const failure = await router.synthesize(request(englishText)).then(
+      () => undefined,
+      (error: unknown) => error
+    );
+    expect((failure as Error).message).toBe('Synthesis through backend profile "default" failed for route "en".');
+    expect((failure as Error).message).not.toMatch(/http|secret|target|location/i);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(tracked.cancelled()).toBe(true);
+  });
+
+  it("rejects a redirect seen at the transport boundary without a second request", async () => {
+    const fetch = vi.fn<FetchLike>().mockImplementation((input, init) => {
+      expect(init.redirect).toBe("error");
+      return Promise.reject(new Error(`Redirect target would be https://evil.example.test/steal?key=1 (from ${input})`));
+    });
+    const router = createTestRouter(fetch);
+
+    const failure = await router.synthesize(request(englishText)).then(
+      () => undefined,
+      (error: unknown) => error
+    );
+    expect((failure as Error).message).toBe('Synthesis through backend profile "default" failed for route "en".');
+    expect((failure as Error).message).not.toMatch(/evil\.example\.test|steal|key|Redirect/);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("never forwards credentials or custom headers to a redirected origin: only one request is ever attempted", async () => {
+    const seen: Array<{ input: string; authorization?: unknown; "x-tenant"?: unknown }> = [];
+    const fetch = vi.fn<FetchLike>().mockImplementation((input, init) => {
+      seen.push({
+        input,
+        authorization: (init.headers as Record<string, unknown>)["authorization"],
+        "x-tenant": (init.headers as Record<string, unknown>)["x-tenant"]
+      });
+      // Simulate a transport that resolved a redirect by re-invoking fetch
+      // for the target: the router contract treats this as the same call.
+      return Promise.resolve({
+        ok: false,
+        status: 302,
+        headers: fetchHeaders(),
+        body: streamBody([])
+      });
+    });
+    const router = createTestRouter(fetch);
+    const config = routerConfig({ profiles: profiles({ headers: { "x-tenant": "tenant-secret" } }) });
+
+    const failure = await router.synthesize(request(englishText, config)).then(
+      () => undefined,
+      (error: unknown) => error
+    );
+    expect((failure as Error).message).toBe('Synthesis through backend profile "default" failed for route "en".');
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(seen).toEqual([
+      {
+        input: endpoint,
+        authorization: "Bearer test-profile-secret",
+        "x-tenant": "tenant-secret"
+      }
+    ]);
+  });
+
+  it("applies runtime endpoint validation to every synthesis surface and fails before any request", async () => {
+    for (const endpointValue of ["/v1/audio/speech", "ftp://speech.example.test/v1", "https://user:secret@speech.example.test/v1"]) {
+      const fetch = vi.fn<FetchLike>().mockResolvedValue(response());
+      const router = createTestRouter(fetch);
+
+      await expect(router.synthesize(request(englishText, routerConfig({ profiles: profiles({ endpoint: endpointValue }) })))).rejects.toThrow(/must be an absolute http\(s\) URL\.|must not embed credentials/);
+      await expect(router.synthesizeTelephony!(request(englishText, routerConfig({ profiles: profiles({ endpoint: endpointValue, telephony: { responseFormat: "pcm", sampleRate: 8000 } }) }), "telephony"))).rejects.toThrow(/must be an absolute http\(s\) URL\.|must not embed credentials/);
+      await expect(router.streamSynthesize!(request(englishText, routerConfig({ profiles: profiles({ endpoint: endpointValue, streaming: true }) })))).rejects.toThrow(/must be an absolute http\(s\) URL\.|must not embed credentials/);
+      expect(fetch).not.toHaveBeenCalled();
+      expect(providerConfigured(router, endpointValue)).toBe(false);
+    }
+
+    const fetch = vi.fn<FetchLike>().mockResolvedValue(response());
+    const router = createTestRouter(fetch);
+    expect(providerConfigured(router, "http://127.0.0.1:8000/v1/audio/speech")).toBe(true);
+    expect(providerConfigured(router, "https://speech.example.test/v1/audio/speech")).toBe(true);
+  });
 });
+
+function providerConfigured(router: ReturnType<typeof createLanguageRouterProvider>, endpointValue: string): boolean {
+  return router.isConfigured({
+    cfg: {},
+    providerConfig: routerConfig({ profiles: profiles({ endpoint: endpointValue }) })
+  } as never);
+}

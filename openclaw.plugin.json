@@ -126,7 +126,12 @@
         "required": ["kind", "endpoint", "model", "voice"],
         "properties": {
           "kind": {"const": "openai-compatible"},
-          "endpoint": {"type": "string", "format": "uri", "description": "Full OpenAI-compatible /audio/speech endpoint."},
+          "endpoint": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[hH][tT][tT][pP][sS]?://[^/?#\\s@]+(?:[/?#][^\\s]*)?$",
+            "description": "Trusted direct HTTP(S) /audio/speech endpoint. Absolute http:// or https:// only, with no URL-embedded credential; HTTP is intended only for trusted loopback/LAN transports. Redirects are rejected, so this must be the final endpoint."
+          },
           "apiKey": {
             "anyOf": [
               {"type": "string", "description": "Plaintext backend credential."},

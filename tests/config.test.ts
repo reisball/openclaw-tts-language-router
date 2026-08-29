@@ -18,6 +18,80 @@ function config(profile: Record<string, unknown> = {}): Record<string, unknown> 
   };
 }
 
+describe("backend endpoint policy", () => {
+  it.each([
+    ["https://speech.example.test/v1/audio/speech"],
+    ["http://127.0.0.1:8000/v1/audio/speech"],
+    ["http://[::1]:8000/v1/audio/speech"],
+    ["http://localhost:8000/v1/audio/speech"],
+    ["http://192.168.1.10:8000/v1/audio/speech"],
+    ["HTTP://Speech.Example.test:8080/v1/audio/speech"],
+    ["https://speech.example.test/v1/audio/speech?format=mp3"]
+  ])("accepts a trusted absolute direct http(s) endpoint %#", (endpoint) => {
+    expect(parseRouterConfig(config({ endpoint })).profiles.local!.endpoint).toBe(endpoint);
+  });
+
+  it.each([
+    ["/v1/audio/speech"],
+    ["v1/audio/speech"],
+    ["speech.example.test/v1/audio/speech"],
+    ["//speech.example.test/v1/audio/speech"],
+    ["/"],
+    ["./audio/speech"],
+    ["../audio/speech"]
+  ])("rejects a relative endpoint URL %#", (endpoint) => {
+    expect(() => parseRouterConfig(config({ endpoint }))).toThrow("profiles.local.endpoint must be an absolute http(s) URL.");
+  });
+
+  it.each([
+    ["ftp://speech.example.test/v1/audio/speech"],
+    ["file:///etc/passwd"],
+    ["data:text/plain,hello"],
+    ["javascript:alert(1)"],
+    ["ws://speech.example.test/v1"],
+    ["wss://speech.example.test/v1"],
+    ["mailto:admin@example.test"],
+    ["gopher://speech.example.test/v1"],
+    ["about:blank"],
+    ["blob:https://speech.example.test/uuid"],
+    ["https:/speech.example.test/v1"],
+    ["https:speech.example.test/v1"]
+  ])("rejects a non-http(s) scheme %#", (endpoint) => {
+    expect(() => parseRouterConfig(config({ endpoint }))).toThrow("profiles.local.endpoint must be an absolute http(s) URL.");
+  });
+
+  it.each([
+    ["https://user:pass@speech.example.test/v1/audio/speech"],
+    ["https://secret@speech.example.test/v1/audio/speech"],
+    ["http://key@127.0.0.1:8000/v1/audio/speech"]
+  ])("rejects URL-embedded credentials %#", (endpoint) => {
+    expect(() => parseRouterConfig(config({ endpoint }))).toThrow("profiles.local.endpoint must not embed credentials in the URL.");
+  });
+
+  it.each([
+    [undefined],
+    [""],
+    ["   "],
+    [123],
+    [null],
+    [{}]
+  ])("rejects a missing or non-string endpoint %#", (endpoint) => {
+    expect(() => parseRouterConfig(config({ endpoint }))).toThrow("profiles.local.endpoint must be a non-empty string.");
+  });
+
+  it("endpoint diagnostics are value-blind: identical path-only messages across schemes", () => {
+    const messages = ["/v1/audio/speech", "ftp://speech.example.test/v1", "data:text/plain,hello"].map((endpoint) => {
+      try {
+        parseRouterConfig(config({ endpoint }));
+      } catch (error) {
+        return (error as Error).message;
+      }
+      return "";
+    });
+    expect(messages.every((message) => message === "profiles.local.endpoint must be an absolute http(s) URL.")).toBe(true);
+  });
+});
+
 describe("voice-note transcode configuration", () => {
   it("is opt-in and supplies conservative opusenc defaults", () => {
     expect(parseRouterConfig(config()).profiles.local!.voiceNoteTranscode).toBeUndefined();

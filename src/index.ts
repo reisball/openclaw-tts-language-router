@@ -16,6 +16,8 @@ export default definePluginEntry({
   description: "Optionally guides selected agent turns by inbound language and routes final reply speech locally.",
   register(api) {
     api.registerSpeechProvider(createLanguageRouterProvider({
+      // redirect: "error" is applied by the router; this binding only ties the
+      // request to the host's native fetch implementation.
       fetch: (input, init) => fetch(input, init),
       ...(api.logger.debug ? { debug: api.logger.debug } : {})
     }));

@@ -48,6 +48,10 @@ This plugin's own attack surface, in particular:
   applying to an agent that is not listed.
 - Configuration parsing that accepts input the manifest schema is meant to
   reject.
+- Weakness in the backend endpoint and redirect policy: accepting a relative
+  URL, non-http(s) scheme, or URL-embedded credential, following a backend
+  HTTP redirect to another origin, or forwarding configured credentials or
+  headers to any origin other than the declared endpoint.
 
 ## What is out of scope
 
@@ -122,3 +126,13 @@ This plugin's own attack surface, in particular:
 - Voice-note transcoding executes the configured `opusencPath` directly, never
   through a shell. Point it at a trusted binary — an absolute path is safest on
   a shared host.
+- Endpoint and redirect policy: each profile `endpoint` must be an operator-
+  declared, absolute, direct `http://` or `https://` URL — the plugin connects
+  to exactly that origin. Direct HTTP is intended only for trusted loopback/LAN
+  transports. Backend HTTP redirects are rejected by default and never
+  followed — same-origin or cross-origin, any 3xx status — so configured
+  credentials and headers are sent only to the declared endpoint, a redirect
+  target is never resolved, and a redirect response becomes a sanitized
+  provider error. Relative URLs, non-http(s) schemes, and URL-embedded
+  credentials are rejected fail-closed by both cold manifest validation and
+  runtime validation.

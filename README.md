@@ -241,6 +241,28 @@ Each backend is an explicit `openai-compatible` profile containing the full
 streaming/telephony capabilities. Routes reference profile names, so a shared
 credential or endpoint is configured once rather than repeated per language.
 
+### Endpoint trust model
+
+Operators must configure a **trusted, direct HTTP(S) speech endpoint** per
+profile — the plugin connects to exactly that URL and nothing else:
+
+- `endpoint` must be an absolute `http://` or `https://` URL. Relative URLs and
+  every other scheme (`ftp:`, `file:`, `data:`, `ws:`, `mailto:`, ...) are
+  rejected fail-closed by both the cold config schema and runtime validation,
+  before any synthesis request is sent.
+- Direct `http://` is intentionally supported for **trusted loopback/LAN
+  transports** (for example a local TTS server on `127.0.0.1` or a LAN host).
+  There is no HTTPS-only requirement because plaintext HTTP to a trusted local
+  network is a deliberate deployment choice; do not point `http://` at anything
+  you do not fully trust.
+- **Backend redirects are always rejected, never followed** — same-origin or
+  cross-origin, `301`/`302`/`303`/`307`/`308` alike. A redirect response fails
+  synthesis with the normal sanitized provider error; the `Location` target is
+  never resolved or exposed.
+- Because no redirect is ever followed, the profile's configured credentials
+  (`apiKey`) and custom `headers` are sent **only to the declared endpoint** —
+  never to any redirected origin.
+
 ## Native Telegram voice notes (optional)
 
 By default, voice notes retain the backend response exactly as before. To
@@ -327,7 +349,10 @@ canonical dotted suffix such as `.opus` (likewise `.mp3`, `.wav`, `.aac`,
 `.flac`, `.pcm`, and `.ulaw`) so OpenClaw persistence creates valid filenames.
 Streaming and telephony fail clearly unless that profile explicitly supports
 them. Backend failures are surfaced without fallback retries, preventing silent
-cross-language output. Default logs contain no reply text, credentials,
+cross-language output. Backend HTTP redirects (same-origin or cross-origin)
+are rejected rather than followed: synthesis fails with the sanitized provider
+error, the `Location` target is never resolved or exposed, and no second
+request is made to any origin. Default logs contain no reply text, credentials,
 profile settings, endpoint URLs, or backend error details. `debug: true` logs
 only detected language/category/confidence and profile id.
 

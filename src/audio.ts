@@ -17,7 +17,13 @@ export interface FetchResponse {
   body: ReadableStream<Uint8Array> | null;
 }
 
-export type FetchLike = (input: string, init: RequestInit) => Promise<FetchResponse>;
+/**
+ * Transport contract for one backend synthesis request. `redirect: "error"` is
+ * the fixed redirect policy — a redirect must fail the request rather than be
+ * followed to any origin — so every fetch implementation, including the
+ * plugin's own native-fetch binding, is forced to state it.
+ */
+export type FetchLike = (input: string, init: RequestInit & { redirect: "error" }) => Promise<FetchResponse>;
 
 export interface BoundedReadOptions {
   maxBytes: number;
