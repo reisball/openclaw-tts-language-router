@@ -69,6 +69,43 @@ function parseJson(raw, label) {
   }
 }
 
+const HARD_REGISTRY_FAILURE_PATTERNS = [
+  /\bE40[134]\b/u,
+  /\b(?:401 Unauthorized|403 Forbidden|404 Not Found)\b/iu,
+  /\b(?:ENEEDAUTH|EAUTH[A-Z_]*|EOTP|ERR_INVALID_AUTH)\b/u,
+  /\b(?:unable to authenticate|authentication (?:failed|required)|authorization (?:failed|required))\b/iu,
+  /\b(?:ETARGET|ENOVERSIONS)\b/u,
+  /\b(?:no matching version found|no match found for version|package or version not found)\b/iu,
+  /\b(?:ECONFIG|ERR_INVALID_ARG(?:_[A-Z]+)?|ERR_INVALID_URL)\b/u,
+  /\b(?:invalid|malformed|unknown|unsupported)\s+(?:npm\s+)?config(?:uration)?\b/iu
+];
+
+const TRANSIENT_REGISTRY_ERROR_CODES = new Set([
+  "EAI_AGAIN",
+  "ENOTFOUND",
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "ETIMEDOUT",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "E500",
+  "E502",
+  "E503",
+  "E504"
+]);
+const TRANSIENT_REGISTRY_HTTP_PATTERN =
+  /\b(?:500 Internal Server Error|502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout)\b/iu;
+
+function isTransientRegistryFailure(output) {
+  if (HARD_REGISTRY_FAILURE_PATTERNS.some((pattern) => pattern.test(output))) return false;
+  const errorCodes = [...output.matchAll(/\bnpm (?:error|ERR!) code ([A-Z][A-Z0-9_]*)\b/giu)]
+    .map((match) => match[1].toUpperCase());
+  if (errorCodes.length > 0) {
+    return errorCodes.every((code) => TRANSIENT_REGISTRY_ERROR_CODES.has(code));
+  }
+  return TRANSIENT_REGISTRY_HTTP_PATTERN.test(output);
+}
+
 async function reserveLoopbackPort() {
   return await new Promise((resolvePort, reject) => {
     const server = createServer();
@@ -168,7 +205,7 @@ async function verifyGatewayMaterialization(cli, documentedConfig) {
   }
 }
 
-try {
+async function verifyHostContract() {
   for (const directory of [
     consumer,
     artifacts,
@@ -192,9 +229,24 @@ try {
     stdio: ["ignore", "pipe", "pipe"],
     timeout: 30_000
   });
+  if (registryProbe.error) {
+    throw new Error("npm registry probe could not be started or completed.", { cause: registryProbe.error });
+  }
+  if (registryProbe.signal !== null || !Number.isInteger(registryProbe.status)) {
+    throw new Error(
+      `npm registry probe did not complete normally (status=${String(registryProbe.status)}, signal=${String(registryProbe.signal)}).`
+    );
+  }
   if (registryProbe.status !== 0) {
-    console.log(`Skipped exact OpenClaw ${BETA3_HOST_VERSION} host-contract smoke: the npm registry is not reachable.`);
-    process.exit(0);
+    const output = `${registryProbe.stdout}\n${registryProbe.stderr}`;
+    if (isTransientRegistryFailure(output)) {
+      console.log(`Skipped exact OpenClaw ${BETA3_HOST_VERSION} host-contract smoke: the npm registry is not reachable.`);
+      return;
+    }
+    const sanitized = sanitizeOutput(output);
+    throw new Error(
+      `npm registry probe failed with status ${String(registryProbe.status)} and was not a recognized transient registry failure.${sanitized ? `\n${sanitized}` : ""}`
+    );
   }
   const probedVersion = parseJson(registryProbe.stdout, "npm registry probe");
   if (probedVersion !== BETA3_HOST_VERSION) throw new Error(`npm registry probe returned unexpected OpenClaw version: ${String(probedVersion)}`);
@@ -263,6 +315,10 @@ try {
   assertRuntimeInspect(disabledRuntime, false);
 
   console.log(`Verified ${filename} on exact openclaw@${BETA3_HOST_VERSION}: cold manifest/config discovery, two synthetic SecretRefs, isolated startup materialization, speech provider, and conditional hook registration passed.`);
+}
+
+try {
+  await verifyHostContract();
 } finally {
   rmSync(workspace, { recursive: true, force: true });
 }
