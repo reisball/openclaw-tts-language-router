@@ -113,6 +113,7 @@ export function disabledInboundConfig(documentedConfig) {
 
 export function gatewaySafeConfig(documentedConfig, logFile) {
   const config = cloneJson(documentedConfig);
+  config.discovery = { mdns: { mode: "off" } };
   config.models = { catalogRefresh: { enabled: false } };
   config.update = { checkOnStart: false, auto: { enabled: false } };
   config.logging = { file: logFile };

@@ -132,6 +132,7 @@ describe("exact beta.3 host-contract smoke assertions", () => {
 
     expect(disabled.plugins.entries[PLUGIN_ID].config.inboundLanguage).toEqual({ enabled: false });
     expect(config.plugins.entries[PLUGIN_ID].config.inboundLanguage.enabled).toBe(true);
+    expect(gateway.discovery).toEqual({ mdns: { mode: "off" } });
     expect(gateway).toMatchObject({
       models: { catalogRefresh: { enabled: false } },
       update: { checkOnStart: false, auto: { enabled: false } },
