@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { audioResponseStream, isNonAudioResponse, MAX_AUDIO_RESPONSE_BYTES, readAudioResponse, readBoundedAudio } from "../src/audio.js";
 import type { FetchResponse } from "../src/audio.js";
@@ -43,9 +43,20 @@ describe("bounded backend audio responses", () => {
     await expect(readAudioResponse(response, { maxBytes: 16, timeoutMs: 1_000 })).resolves.toEqual(Buffer.from("audio"));
   });
 
-  it("classifies only text and JSON media types as non-audio", () => {
-    const nonAudio = ["text/plain", "text/html; charset=utf-8", "TEXT/HTML", "application/json", "application/problem+json", "application/vnd.api+json"];
-    const audio = ["audio/mpeg", "audio/ogg", "application/octet-stream", "", null];
+  it("classifies only text and JSON media types as non-audio, including comma-combined values", () => {
+    const nonAudio = [
+      "text/plain",
+      "text/html; charset=utf-8",
+      "TEXT/HTML",
+      "application/json",
+      "application/problem+json",
+      "application/vnd.api+json",
+      "text/plain, audio/mpeg",
+      "audio/mpeg, application/json",
+      "audio/mpeg; charset=binary, application/problem+json",
+      "audio/mpeg, text/html, audio/ogg"
+    ];
+    const audio = ["audio/mpeg", "audio/ogg", "application/octet-stream", "", null, "audio/mpeg, audio/wav", "audio/mpeg,audio/mpeg"];
     for (const contentType of nonAudio) {
       expect(isNonAudioResponse(fetchResponse({ contentType, body: null }))).toBe(true);
     }
@@ -54,8 +65,8 @@ describe("bounded backend audio responses", () => {
     }
   });
 
-  it("rejects and cancels a text or JSON response before reading its payload", async () => {
-    for (const contentType of ["text/plain", "application/json", "application/problem+json"]) {
+  it("rejects and cancels a text or JSON response, single or comma-combined, before reading its payload", async () => {
+    for (const contentType of ["text/plain", "application/json", "application/problem+json", "text/plain, audio/mpeg", "audio/mpeg, application/json"]) {
       const tracked = trackedBody([Buffer.from("private non-audio payload")], false);
       const response = fetchResponse({ contentType, body: tracked.body });
 
@@ -111,7 +122,7 @@ describe("bounded backend audio responses", () => {
 
   it("streams a valid response through unchanged and closes it", async () => {
     const tracked = trackedBody([Buffer.from("au"), Buffer.from("dio")], true);
-    const stream = await audioResponseStream(fetchResponse({ contentType: "audio/mpeg", body: tracked.body }), { maxBytes: 16, deadline: Date.now() + 1_000 });
+    const { stream } = await audioResponseStream(fetchResponse({ contentType: "audio/mpeg", body: tracked.body }), { maxBytes: 16, deadline: Date.now() + 1_000 });
 
     const reader = stream.getReader();
     const chunks: Buffer[] = [];
@@ -133,7 +144,7 @@ describe("bounded backend audio responses", () => {
 
   it("fails an oversize stream mid-flight with a sanitized error and cancels the source", async () => {
     const tracked = trackedBody([Buffer.alloc(4), Buffer.alloc(64)], false);
-    const stream = await audioResponseStream(fetchResponse({ contentType: "audio/mpeg", body: tracked.body }), { maxBytes: 8, deadline: Date.now() + 1_000 });
+    const { stream } = await audioResponseStream(fetchResponse({ contentType: "audio/mpeg", body: tracked.body }), { maxBytes: 8, deadline: Date.now() + 1_000 });
 
     const reader = stream.getReader();
     expect((await reader.read()).value?.byteLength).toBe(4);
@@ -143,14 +154,14 @@ describe("bounded backend audio responses", () => {
 
   it("fails an empty stream at its end with a sanitized error", async () => {
     const tracked = trackedBody([], true);
-    const stream = await audioResponseStream(fetchResponse({ contentType: "audio/mpeg", body: tracked.body }), { maxBytes: 8, deadline: Date.now() + 1_000 });
+    const { stream } = await audioResponseStream(fetchResponse({ contentType: "audio/mpeg", body: tracked.body }), { maxBytes: 8, deadline: Date.now() + 1_000 });
 
     await expect(stream.getReader().read()).rejects.toThrow("Synthesized audio stream ended without audio.");
   });
 
   it("fails a stalled stream at the deadline and cancels the source", async () => {
     const tracked = trackedBody([], false);
-    const stream = await audioResponseStream(fetchResponse({ contentType: "audio/mpeg", body: tracked.body }), { maxBytes: 8, deadline: Date.now() + 40 });
+    const { stream } = await audioResponseStream(fetchResponse({ contentType: "audio/mpeg", body: tracked.body }), { maxBytes: 8, deadline: Date.now() + 40 });
 
     await expect(stream.getReader().read()).rejects.toThrow("Synthesized audio stream exceeded the request deadline.");
     expect(tracked.cancelled()).toBe(true);
@@ -160,16 +171,236 @@ describe("bounded backend audio responses", () => {
     const body = new ReadableStream<Uint8Array>({
       start(controller) { controller.error(new Error("private transport failure detail")); }
     });
-    const stream = await audioResponseStream(fetchResponse({ contentType: "audio/mpeg", body }), { maxBytes: 8, deadline: Date.now() + 1_000 });
+    const { stream } = await audioResponseStream(fetchResponse({ contentType: "audio/mpeg", body }), { maxBytes: 8, deadline: Date.now() + 1_000 });
 
     await expect(stream.getReader().read()).rejects.toThrow("Synthesized audio stream failed.");
   });
 
   it("cancels the backend body when the host cancels the bounded stream", async () => {
     const tracked = trackedBody([Buffer.from("audio")], false);
-    const stream = await audioResponseStream(fetchResponse({ contentType: "audio/mpeg", body: tracked.body }), { maxBytes: 8, deadline: Date.now() + 1_000 });
+    const { stream } = await audioResponseStream(fetchResponse({ contentType: "audio/mpeg", body: tracked.body }), { maxBytes: 8, deadline: Date.now() + 1_000 });
 
     await stream.cancel();
     expect(tracked.cancelled()).toBe(true);
+  });
+
+  it("rejects a buffered chunk that settles only after the deadline, even when it wins the read race", async () => {
+    let mockedNow = 1_000;
+    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => mockedNow);
+    try {
+      let cancelled = false;
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(Buffer.from("first"));
+          setTimeout(() => controller.enqueue(Buffer.from("late")), 10);
+        },
+        cancel() { cancelled = true; }
+      });
+
+      const reading = readBoundedAudio(body, 64, 100);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      mockedNow = 1_200;
+      await expect(reading).rejects.toThrow("Backend audio response could not be read.");
+      expect(cancelled).toBe(true);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it("rejects a buffered body that closes only after the deadline instead of accepting it", async () => {
+    let mockedNow = 1_000;
+    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => mockedNow);
+    try {
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(Buffer.from("audio"));
+          setTimeout(() => controller.close(), 10);
+        }
+      });
+
+      const reading = readBoundedAudio(body, 64, 100);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      mockedNow = 1_200;
+      await expect(reading).rejects.toThrow("Backend audio response could not be read.");
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it("rejects a streamed chunk that settles only after the deadline, even when it wins the read race", async () => {
+    let mockedNow = 1_000;
+    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => mockedNow);
+    try {
+      let cancelled = false;
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(Buffer.from("first"));
+          setTimeout(() => controller.enqueue(Buffer.from("late")), 10);
+        },
+        cancel() { cancelled = true; }
+      });
+
+      const { stream } = await audioResponseStream(fetchResponse({ contentType: "audio/mpeg", body }), { maxBytes: 64, deadline: 1_100 });
+      const reader = stream.getReader();
+      expect(Buffer.from((await reader.read()).value!).toString()).toBe("first");
+      const second = reader.read();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      mockedNow = 1_200;
+      await expect(second).rejects.toThrow("Synthesized audio stream exceeded the request deadline.");
+      expect(cancelled).toBe(true);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it("rejects a streamed body that closes only after the deadline instead of closing cleanly", async () => {
+    let mockedNow = 1_000;
+    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => mockedNow);
+    try {
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(Buffer.from("first"));
+          setTimeout(() => controller.close(), 10);
+        }
+      });
+
+      const { stream } = await audioResponseStream(fetchResponse({ contentType: "audio/mpeg", body }), { maxBytes: 64, deadline: 1_100 });
+      const reader = stream.getReader();
+      expect(Buffer.from((await reader.read()).value!).toString()).toBe("first");
+      const second = reader.read();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      mockedNow = 1_200;
+      await expect(second).rejects.toThrow("Synthesized audio stream exceeded the request deadline.");
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it("stays bounded when a rejected content-type body never settles its cancellation", async () => {
+    let cancelStarted = false;
+    const body = new ReadableStream<Uint8Array>({
+      cancel() { cancelStarted = true; return new Promise<void>(() => {}); }
+    });
+
+    const startedAt = Date.now();
+    await expect(readAudioResponse(fetchResponse({ contentType: "text/html", body }), { maxBytes: 64, timeoutMs: 60 })).rejects.toThrow("Backend response did not declare audio content.");
+    expect(cancelStarted).toBe(true);
+    expect(Date.now() - startedAt).toBeLessThan(1_000);
+  });
+
+  it("stays bounded when a timed-out buffered body never settles its cancellation", async () => {
+    let cancelStarted = false;
+    const body = new ReadableStream<Uint8Array>({
+      cancel() { cancelStarted = true; return new Promise<void>(() => {}); }
+    });
+
+    await expect(readBoundedAudio(body, 64, 40)).rejects.toThrow("Backend audio response could not be read.");
+    expect(cancelStarted).toBe(true);
+  });
+
+  it("stays bounded when a timed-out stream never settles its cancellation", async () => {
+    let cancelStarted = false;
+    const body = new ReadableStream<Uint8Array>({
+      cancel() { cancelStarted = true; return new Promise<void>(() => {}); }
+    });
+
+    const { stream } = await audioResponseStream(fetchResponse({ contentType: "audio/mpeg", body }), { maxBytes: 64, deadline: Date.now() + 40 });
+    await expect(stream.getReader().read()).rejects.toThrow("Synthesized audio stream exceeded the request deadline.");
+    expect(cancelStarted).toBe(true);
+  });
+
+  it("release stays bounded and idempotent when the source never settles its cancellation, and later reads fail", async () => {
+    let cancelStarted = false;
+    const body = new ReadableStream<Uint8Array>({
+      cancel() { cancelStarted = true; return new Promise<void>(() => {}); }
+    });
+
+    const { stream, release } = await audioResponseStream(fetchResponse({ contentType: "audio/mpeg", body }), { maxBytes: 64, deadline: Date.now() + 60 });
+    const startedAt = Date.now();
+    await release();
+    await release();
+    expect(cancelStarted).toBe(true);
+    expect(Date.now() - startedAt).toBeLessThan(1_000);
+    await expect(stream.getReader().read()).rejects.toThrow("Synthesized audio stream failed.");
+  });
+
+  it("release during a pending locked read cancels the source reader and fails the pending read", async () => {
+    let cancelStarted = false;
+    const body = new ReadableStream<Uint8Array>({
+      cancel() { cancelStarted = true; return Promise.resolve(); }
+    });
+
+    const { stream, release } = await audioResponseStream(fetchResponse({ contentType: "audio/mpeg", body }), { maxBytes: 64, deadline: Date.now() + 5_000 });
+    const reader = stream.getReader();
+    const pending = reader.read();
+    await release();
+    await release();
+    await expect(pending).rejects.toThrow("Synthesized audio stream failed.");
+    expect(cancelStarted).toBe(true);
+  });
+
+  it("fails a malformed streamed chunk with the fixed failure, cancels the source, and never echoes it", async () => {
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue("private malformed chunk payload" as unknown as Uint8Array); },
+      cancel() { cancelled = true; }
+    });
+
+    const { stream } = await audioResponseStream(fetchResponse({ contentType: "audio/mpeg", body }), { maxBytes: 256, deadline: Date.now() + 1_000 });
+    const failure = await stream.getReader().read().then(
+      () => undefined,
+      (error: unknown) => error
+    );
+    expect((failure as Error).message).toBe("Synthesized audio stream failed.");
+    expect((failure as Error).message).not.toContain("private malformed chunk payload");
+    expect(cancelled).toBe(true);
+  });
+
+  it("fails a throwing streamed chunk with the fixed failure, cancels the source, and never echoes it", async () => {
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(Object.create(Uint8Array.prototype) as unknown as Uint8Array); },
+      cancel() { cancelled = true; }
+    });
+
+    const { stream } = await audioResponseStream(fetchResponse({ contentType: "audio/mpeg", body }), { maxBytes: 256, deadline: Date.now() + 1_000 });
+    const failure = await stream.getReader().read().then(
+      () => undefined,
+      (error: unknown) => error
+    );
+    expect((failure as Error).message).toBe("Synthesized audio stream failed.");
+    expect(cancelled).toBe(true);
+  });
+
+  it("rejects a single buffered chunk larger than the remaining capacity before copying it", async () => {
+    let cancelled = false;
+    const single = new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(Buffer.alloc(17)); },
+      cancel() { cancelled = true; }
+    });
+    await expect(readBoundedAudio(single, 16, 1_000)).rejects.toThrow("Backend audio response could not be read.");
+    expect(cancelled).toBe(true);
+
+    let secondCancelled = false;
+    const growing = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(Buffer.alloc(8));
+        controller.enqueue(Buffer.alloc(9));
+      },
+      cancel() { secondCancelled = true; }
+    });
+    await expect(readBoundedAudio(growing, 16, 1_000)).rejects.toThrow("Backend audio response could not be read.");
+    expect(secondCancelled).toBe(true);
+  });
+
+  it("rejects a malformed buffered chunk without copying it", async () => {
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue("private malformed chunk payload" as unknown as Uint8Array); },
+      cancel() { cancelled = true; }
+    });
+
+    await expect(readBoundedAudio(body, 16, 1_000)).rejects.toThrow("Backend audio response could not be read.");
+    expect(cancelled).toBe(true);
   });
 });

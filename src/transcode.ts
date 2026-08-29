@@ -107,4 +107,3 @@ export async function transcodeVoiceNote(input: Buffer, options: VoiceNoteTransc
     if (workspace) await rm(workspace, { recursive: true, force: true, maxRetries: 3 });
   }
 }
-

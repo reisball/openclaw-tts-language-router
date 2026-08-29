@@ -101,10 +101,12 @@ This plugin's own attack surface, in particular:
   authoritative SecretRef contract is documented in the OpenClaw source
   repository (see the plugin README for the exact files).
 - Backend audio responses are bounded and validated on every synthesis
-  surface: empty bodies, `text/*` and JSON content types, and responses over
-  16 MiB — buffered, telephony, or streamed — fail closed with the sanitized
-  provider error, and the backend response body is cancelled, never drained
-  into logs or errors.
+  surface: empty bodies, `text/*` and JSON content types (including duplicate
+  or comma-combined `Content-Type` values), and responses over 16 MiB —
+  buffered, telephony, or streamed — fail closed with the sanitized provider
+  error, and the backend response body is cancelled within the remaining
+  deadline, never drained into logs or errors and never able to delay a
+  failure past that deadline.
 - `debug: true` logs routing metadata only, but that metadata still reveals
   which language and profile handled a turn. Leave it off in production unless
   you are actively diagnosing routing.

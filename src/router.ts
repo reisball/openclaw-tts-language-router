@@ -1,7 +1,7 @@
 import type { SpeechProviderPlugin } from "openclaw/plugin-sdk/core";
 
-import { audioResponseStream, MAX_AUDIO_RESPONSE_BYTES, readAudioResponse } from "./audio.js";
-import type { FetchLike, FetchResponse } from "./audio.js";
+import { audioResponseStream, discardBody, MAX_AUDIO_RESPONSE_BYTES, readAudioResponse } from "./audio.js";
+import type { BoundedAudioStream, FetchLike, FetchResponse } from "./audio.js";
 import type { BackendProfile, RouteConfig, RouterConfig, SpeechFormat, UnknownRecord } from "./config.js";
 import { resolveRouterConfig, routeOverrides } from "./config.js";
 import type { RouteKey } from "./constants.js";
@@ -125,7 +125,10 @@ export function createLanguageRouterProvider(dependencies: RouterDependencies): 
         body: requestBody(req, selected.profile, selected.route, format),
         signal: AbortSignal.timeout(timeoutMs)
       });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      if (!response.ok) {
+        await discardBody(response, deadline);
+        throw new Error(`HTTP ${response.status}`);
+      }
       return { response, format };
     } catch {
       throw backendFailure(selected.profileId, selected.routeLanguage);
@@ -168,18 +171,18 @@ export function createLanguageRouterProvider(dependencies: RouterDependencies): 
     if (!selected.profile.streaming) throw unsupported(selected.profileId, "streaming");
     const deadline = Date.now() + req.timeoutMs;
     const { response, format } = await send(req, selected, outputFormat(selected.profile, req.target), deadline);
-    let audioStream: ReadableStream<Uint8Array>;
+    let bounded: BoundedAudioStream;
     try {
-      audioStream = await audioResponseStream(response, { maxBytes: MAX_AUDIO_RESPONSE_BYTES, deadline });
+      bounded = await audioResponseStream(response, { maxBytes: MAX_AUDIO_RESPONSE_BYTES, deadline });
     } catch {
       throw backendFailure(selected.profileId, selected.routeLanguage);
     }
     return {
-      audioStream,
+      audioStream: bounded.stream,
       outputFormat: format,
       fileExtension: EXTENSIONS[format],
       voiceCompatible: format === "opus",
-      release: () => audioStream.cancel().catch(() => {})
+      release: bounded.release
     };
   }
 

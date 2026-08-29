@@ -2,8 +2,9 @@
  * Shared bounds and validation for backend audio responses. Buffered,
  * telephony, and streamed synthesis all read backend bytes through this one
  * path: a documented maximum size, a non-audio content-type rejection, an
- * empty-body rule, the request's end-to-end deadline, and safe cancellation
- * of the backend body on every failure.
+ * empty-body rule, the request's end-to-end deadline — re-checked after every
+ * read settles — and cancellation of the backend body on every failure that
+ * can never itself outlive the deadline.
  */
 
 /** Documented maximum size of one backend audio response, buffered or streamed. */
@@ -26,6 +27,11 @@ export interface BoundedReadOptions {
 export interface BoundedStreamOptions {
   maxBytes: number;
   deadline: number;
+}
+
+export interface BoundedAudioStream {
+  stream: ReadableStream<Uint8Array>;
+  release: () => Promise<void>;
 }
 
 /**
@@ -68,12 +74,13 @@ function streamEmptyFailure(): Error {
 /**
  * Text and JSON media types indicate a non-audio payload — for example a
  * proxy error page or a backend error object — even behind an ok status.
- * Audio, binary, and undeclared content types stay acceptable; the plugin
- * cannot enumerate every audio media type a backend may use.
+ * Duplicate or comma-combined Content-Type values fail closed whenever any
+ * member is text or JSON. Audio, binary, and undeclared content types stay
+ * acceptable; the plugin cannot enumerate every audio media type.
  */
 export function isNonAudioResponse(response: FetchResponse): boolean {
-  const type = (response.headers.get("content-type") ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
-  return type.startsWith("text/") || type === "application/json" || type.endsWith("+json");
+  const mediaTypes = (response.headers.get("content-type") ?? "").split(",").map((value) => value.split(";")[0]?.trim().toLowerCase() ?? "");
+  return mediaTypes.some((type) => type !== "" && (type.startsWith("text/") || type === "application/json" || type.endsWith("+json")));
 }
 
 function declaredLength(response: FetchResponse): number | undefined {
@@ -91,14 +98,46 @@ function validateResponseHead(response: FetchResponse, maxBytes: number): void {
   if (declared !== undefined && declared > maxBytes) throw oversizeAudioFailure();
 }
 
-async function discardBody(response: FetchResponse): Promise<void> {
-  await response.body?.cancel().catch(() => {});
+function invokeCancel(cancel: () => Promise<void>): Promise<void> {
+  try {
+    return cancel().catch(() => {});
+  } catch {
+    return Promise.resolve();
+  }
+}
+
+/**
+ * Cancels an untrusted body without ever awaiting it past the deadline:
+ * rejection and synchronous throws are absorbed, an exhausted budget only
+ * initiates the cancellation, and repeated calls stay idempotent because
+ * the underlying stream cancel is itself idempotent.
+ */
+async function cancelWithinDeadline(cancel: () => Promise<void>, deadline: number): Promise<void> {
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) {
+    void invokeCancel(cancel);
+    return;
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    invokeCancel(cancel),
+    new Promise<void>((resolve) => { timer = setTimeout(resolve, remaining); })
+  ]).finally(() => { if (timer) clearTimeout(timer); });
+}
+
+/** Safely initiates deadline-bounded cancellation of a backend response body. */
+export async function discardBody(response: FetchResponse, deadline: number): Promise<void> {
+  const body = response.body;
+  if (!body) return;
+  await cancelWithinDeadline(() => body.cancel(), deadline);
 }
 
 /**
  * Reads a fetch body incrementally, bounding source buffering and deadline
- * use. Any failure — oversize, deadline, or a raw body error — cancels the
- * body and surfaces the same sanitized error.
+ * use. The absolute deadline is re-checked after every read settles, before
+ * a close is accepted or data is copied, each chunk is validated and checked
+ * against the remaining capacity before any copy, and any failure cancels
+ * the body within the remaining budget with one sanitized error.
  */
 export async function readBoundedAudio(body: ReadableStream<Uint8Array>, maxBytes: number, timeoutMs: number): Promise<Buffer> {
   const reader = body.getReader();
@@ -114,14 +153,15 @@ export async function readBoundedAudio(body: ReadableStream<Uint8Array>, maxByte
         reader.read(),
         new Promise<never>((_, reject) => { timer = setTimeout(() => reject(readAudioFailure()), remaining); })
       ]).finally(() => { if (timer) clearTimeout(timer); });
+      if (deadline - Date.now() <= 0) throw readAudioFailure();
       if (next.done) break;
-      const chunk = Buffer.from(next.value);
-      total += chunk.length;
-      if (total > maxBytes) throw readAudioFailure();
-      chunks.push(chunk);
+      const chunk = next.value;
+      if (!(chunk instanceof Uint8Array) || chunk.byteLength > maxBytes - total) throw readAudioFailure();
+      total += chunk.byteLength;
+      chunks.push(Buffer.from(chunk));
     }
   } catch {
-    await reader.cancel().catch(() => {});
+    await cancelWithinDeadline(() => reader.cancel(), deadline);
     throw readAudioFailure();
   }
   return Buffer.concat(chunks, total);
@@ -130,10 +170,11 @@ export async function readBoundedAudio(body: ReadableStream<Uint8Array>, maxByte
 /** Shared bounded read for buffered audio responses: validated, capped, deadline-bound. */
 export async function readAudioResponse(response: FetchResponse, options: BoundedReadOptions): Promise<Buffer> {
   if (!response.body) throw emptyAudioFailure();
+  const deadline = Date.now() + options.timeoutMs;
   try {
     validateResponseHead(response, options.maxBytes);
   } catch (error) {
-    await discardBody(response);
+    await discardBody(response, deadline);
     throw error;
   }
   const audio = await readBoundedAudio(response.body, options.maxBytes, options.timeoutMs);
@@ -141,16 +182,21 @@ export async function readAudioResponse(response: FetchResponse, options: Bounde
   return audio;
 }
 
-function boundedAudioStream(source: ReadableStream<Uint8Array>, options: BoundedStreamOptions): ReadableStream<Uint8Array> {
+function boundedAudioStream(source: ReadableStream<Uint8Array>, options: BoundedStreamOptions): BoundedAudioStream {
   const reader = source.getReader();
   let total = 0;
+  let discarded = false;
 
+  /** Idempotent: the first call deadline-bounds one cancellation of the internal source reader. */
   async function discardSource(): Promise<void> {
-    await reader.cancel().catch(() => {});
+    if (discarded) return;
+    discarded = true;
+    await cancelWithinDeadline(() => reader.cancel(), options.deadline);
   }
 
-  return new ReadableStream<Uint8Array>({
+  const stream = new ReadableStream<Uint8Array>({
     async pull(controller) {
+      if (discarded) throw streamFailure();
       const remaining = options.deadline - Date.now();
       if (remaining <= 0) {
         await discardSource();
@@ -168,6 +214,14 @@ function boundedAudioStream(source: ReadableStream<Uint8Array>, options: Bounded
         await discardSource();
         throw error === deadlineError ? deadlineError : streamFailure();
       }
+      if (options.deadline - Date.now() <= 0) {
+        await discardSource();
+        throw streamDeadlineFailure();
+      }
+      if (discarded) {
+        await discardSource();
+        throw streamFailure();
+      }
       if (next.done) {
         if (total === 0) {
           await discardSource();
@@ -176,31 +230,51 @@ function boundedAudioStream(source: ReadableStream<Uint8Array>, options: Bounded
         controller.close();
         return;
       }
-      total += next.value.byteLength;
+      let chunk: Uint8Array;
+      let chunkBytes: number;
+      try {
+        const candidate = next.value;
+        if (!(candidate instanceof Uint8Array)) throw streamFailure();
+        chunk = candidate;
+        chunkBytes = candidate.byteLength;
+      } catch {
+        await discardSource();
+        throw streamFailure();
+      }
+      total += chunkBytes;
       if (total > options.maxBytes) {
         await discardSource();
         throw streamOversizeFailure();
       }
-      controller.enqueue(next.value);
+      try {
+        controller.enqueue(chunk);
+      } catch {
+        await discardSource();
+        throw streamFailure();
+      }
     },
     async cancel() {
-      await reader.cancel().catch(() => {});
+      await discardSource();
     }
   });
+
+  return { stream, release: discardSource };
 }
 
 /**
  * Shared bounded stream for streamed synthesis: the same response-head
  * validation as the buffered path, then cap, deadline, and empty-body
- * enforcement while the stream flows, cancelling the backend body whenever
- * the stream fails, is cancelled, or is released by the host.
+ * enforcement while the stream flows. Every failure, a host cancel, or
+ * release cancels the internal source reader — even while the public
+ * wrapper stream is locked — without ever awaiting the untrusted body past
+ * the deadline.
  */
-export async function audioResponseStream(response: FetchResponse, options: BoundedStreamOptions): Promise<ReadableStream<Uint8Array>> {
+export async function audioResponseStream(response: FetchResponse, options: BoundedStreamOptions): Promise<BoundedAudioStream> {
   if (!response.body) throw emptyAudioFailure();
   try {
     validateResponseHead(response, options.maxBytes);
   } catch (error) {
-    await discardBody(response);
+    await discardBody(response, options.deadline);
     throw error;
   }
   return boundedAudioStream(response.body, options);

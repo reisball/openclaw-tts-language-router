@@ -259,7 +259,9 @@ describe("language router speech provider", () => {
     "text/plain",
     "text/html; charset=utf-8",
     "application/json",
-    "application/problem+json"
+    "application/problem+json",
+    "text/plain, audio/mpeg",
+    "audio/mpeg, application/json"
   ])("rejects a %s response behind an ok status, cancels its body, and never echoes it", async (contentType) => {
     const tracked = openBody();
     const fetch = vi.fn<FetchLike>().mockResolvedValue({
@@ -396,5 +398,58 @@ describe("language router speech provider", () => {
     await expect(router.synthesizeTelephony!(request(englishText, configured, "telephony"))).rejects.toThrow('Synthesis through backend profile "default" failed for route "en".');
     expect(fetch).toHaveBeenCalledOnce();
     expect(tracked.cancelled()).toBe(true);
+  });
+
+  it("initiates bounded body cancellation on a non-2xx response before the sanitized failure", async () => {
+    const tracked = openBody();
+    const fetch = vi.fn<FetchLike>().mockResolvedValue({
+      ok: false,
+      status: 500,
+      headers: fetchHeaders(),
+      body: tracked.body
+    });
+    const router = createTestRouter(fetch);
+
+    await expect(router.synthesize(request(englishText))).rejects.toThrow('Synthesis through backend profile "default" failed for route "en".');
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(tracked.cancelled()).toBe(true);
+  });
+
+  it("stays bounded when a non-2xx body never settles its cancellation", async () => {
+    let cancelStarted = false;
+    const fetch = vi.fn<FetchLike>().mockResolvedValue({
+      ok: false,
+      status: 503,
+      headers: fetchHeaders(),
+      body: new ReadableStream<Uint8Array>({ cancel() { cancelStarted = true; return new Promise<void>(() => {}); } })
+    });
+    const router = createTestRouter(fetch);
+
+    const startedAt = Date.now();
+    await expect(router.synthesize(request(englishText, routerConfig(), "audio-file", 60))).rejects.toThrow('Synthesis through backend profile "default" failed for route "en".');
+    expect(cancelStarted).toBe(true);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(Date.now() - startedAt).toBeLessThan(1_000);
+  });
+
+  it("release during a pending locked stream read cancels the backend body through the internal reader", async () => {
+    const tracked = openBody();
+    const fetch = vi.fn<FetchLike>().mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: fetchHeaders(),
+      body: tracked.body
+    });
+    const router = createTestRouter(fetch);
+    const config = routerConfig({ profiles: profiles({ streaming: true }) });
+
+    const result = await router.streamSynthesize!(request(englishText, config));
+    const reader = result.audioStream.getReader();
+    const pending = reader.read();
+    await result.release!();
+    await result.release!();
+    await expect(pending).rejects.toThrow("Synthesized audio stream failed.");
+    expect(tracked.cancelled()).toBe(true);
+    expect(fetch).toHaveBeenCalledOnce();
   });
 });

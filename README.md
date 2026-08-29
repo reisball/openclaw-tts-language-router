@@ -327,16 +327,21 @@ only detected language/category/confidence and profile id.
 
 Every backend audio response is bounded and validated before it reaches
 OpenClaw. Buffered and telephony synthesis read the response incrementally
-under the request's end-to-end deadline and reject empty bodies, `text/*` and
-JSON content types, and responses over 16 MiB — whether declared through
-`content-length` or discovered while reading — cancelling the backend response
-body on every failure. Streamed output applies the same content-type,
-empty-body, 16 MiB, and deadline rules while the stream flows, fails the
-stream instead of overrunning them, and cancels the backend body when the
-stream fails or the host cancels or releases it. Oversize, empty, or non-audio
-responses fail with the normal sanitized provider error and no cross-language
-retry; audio, binary, and undeclared content types remain accepted because
-audio media types cannot be enumerated exhaustively.
+under the request's end-to-end deadline — re-checked after every read settles
+— and reject empty bodies, `text/*` and JSON content types (including
+duplicate or comma-combined `Content-Type` values where any member is text or
+JSON), and responses over 16 MiB, whether declared through `content-length`
+or discovered while reading. Non-2xx responses and every read failure cancel
+the backend response body within the remaining deadline, and a body whose
+cancellation never settles cannot delay the sanitized failure past that
+deadline. Streamed output applies the same content-type, empty-body, 16 MiB,
+and deadline rules while the stream flows, fails the stream instead of
+overrunning them, validates every chunk, and cancels the backend body when
+the stream fails or the host cancels or releases it — even while a host
+reader holds the stream. Oversize, empty, or non-audio responses fail with
+the normal sanitized provider error and no cross-language retry; audio,
+binary, and undeclared content types remain accepted because audio media
+types cannot be enumerated exhaustively.
 
 ## Development
 
