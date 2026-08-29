@@ -3,8 +3,9 @@
 [![CI](https://github.com/reisball/openclaw-tts-language-router/actions/workflows/ci.yml/badge.svg)](https://github.com/reisball/openclaw-tts-language-router/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-`openclaw-tts-language-router` is a plugin for **OpenClaw 2026.8.x and
-2026.9.x**, starting with `2026.8.1-beta.2`, with two independent layers:
+`openclaw-tts-language-router` supports OpenClaw from `2026.8.1-beta.3`.
+The latest verified version is `2026.9.1-beta.1`. It has two independent
+layers:
 
 1. An optional inbound layer uses the current processed user prompt to add a
    one-turn system-context instruction for explicitly selected agents.
@@ -21,20 +22,8 @@ tarball from the GitHub source, then give that artifact to OpenClaw.
 
 ## Requirements
 
-- **OpenClaw** in the peer range `>=2026.8.1-beta.2 <2026.9.0` or exactly
-  `2026.9.1-beta.1` (npm SemVer prerelease rules require the union: a
-  prerelease only satisfies a comparator on the same `major.minor.patch`
-  tuple, so a single bounded range cannot admit both host lines). The package
-  is built and tested against the `2026.9.1-beta.1` plugin SDK. It has been
-  run against `2026.8.1-beta.2` and `2026.8.1-beta.3` hosts, and the
-  `2026.9.1-beta.1` plugin SDK surface (`plugin-sdk/plugin-entry`,
-  `plugin-sdk/core`, `SpeechProviderPlugin`, `registerSpeechProvider`, and the
-  `before_prompt_build` agent hook) is verified to match the contract this
-  plugin compiles against. The host-facing `openclaw.compat.pluginApi`
-  declaration is `>=2026.8.1-beta.2 <2026.10.0`, which OpenClaw's own
-  compatibility check evaluates with prerelease-normalizing semantics that
-  admit both supported lines and exclude `2026.10.0` and later. Compatibility
-  outside those versions is untested and not claimed.
+- **OpenClaw:** supported from `2026.8.1-beta.3`; latest verified version:
+  `2026.9.1-beta.1`. See `package.json` for the exact installable peer range.
 - **Node.js** matching the same range OpenClaw supports: `>=22.22.3 <23`,
   `>=24.15.0 <25`, or `>=25.9.0`, plus npm 10 or newer to build and pack the
   artifact.
