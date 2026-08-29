@@ -254,8 +254,9 @@ This path requires the host's system `opus-tools` package (on Ubuntu 24.04,
 `opus-tools` plus its codec/container libraries). The plugin adds no production
 dependency, does not download a binary, and never uses a shell. Its unique
 process-owned temporary directory is removed on success, failure, timeout, and
-cancellation. The buffered path caps backend source audio at 16 MiB, generated
-audio at 2 MiB, and `opusenc` diagnostics at 16 KiB. A missing/unexecutable
+cancellation. Every backend audio response is capped at 16 MiB (see Detection
+and behavior); this path additionally caps generated audio at 2 MiB and
+`opusenc` diagnostics at 16 KiB. A missing/unexecutable
 `opusenc`, encoding failure, timeout, invalid/empty media, or cap violation
 fails with the normal sanitized provider error—there is no WAV fallback and no
 backend retry. The complete request timeout covers backend receipt, buffering,
@@ -323,6 +324,19 @@ them. Backend failures are surfaced without fallback retries, preventing silent
 cross-language output. Default logs contain no reply text, credentials,
 profile settings, endpoint URLs, or backend error details. `debug: true` logs
 only detected language/category/confidence and profile id.
+
+Every backend audio response is bounded and validated before it reaches
+OpenClaw. Buffered and telephony synthesis read the response incrementally
+under the request's end-to-end deadline and reject empty bodies, `text/*` and
+JSON content types, and responses over 16 MiB — whether declared through
+`content-length` or discovered while reading — cancelling the backend response
+body on every failure. Streamed output applies the same content-type,
+empty-body, 16 MiB, and deadline rules while the stream flows, fails the
+stream instead of overrunning them, and cancels the backend body when the
+stream fails or the host cancels or releases it. Oversize, empty, or non-audio
+responses fail with the normal sanitized provider error and no cross-language
+retry; audio, binary, and undeclared content types remain accepted because
+audio media types cannot be enumerated exhaustively.
 
 ## Development
 

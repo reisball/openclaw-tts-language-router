@@ -3,10 +3,10 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { MAX_AUDIO_RESPONSE_BYTES } from "./audio.js";
 import type { SpeechFormat } from "./config.js";
 
 /** Conservative standalone caps; the public beta.2 plugin API exposes no media limit. */
-export const MAX_VOICE_NOTE_INPUT_BYTES = 16 * 1024 * 1024;
 export const MAX_VOICE_NOTE_OUTPUT_BYTES = 2 * 1024 * 1024;
 export const MAX_OPUSENC_STDERR_BYTES = 16 * 1024;
 export const VOICE_NOTE_TEMP_PREFIX = "openclaw-tts-opus-";
@@ -82,7 +82,7 @@ async function runOpusenc(opusencPath: string, inputPath: string, outputPath: st
  * permits unconditional cleanup without exposing request data in a pathname.
  */
 export async function transcodeVoiceNote(input: Buffer, options: VoiceNoteTranscodeOptions, spawnOpusenc: SpawnOpusenc = nodeSpawn as SpawnOpusenc): Promise<Buffer> {
-  if (input.length === 0 || input.length > MAX_VOICE_NOTE_INPUT_BYTES || options.timeoutMs <= 0 || !Number.isInteger(options.bitrateKbps) || options.bitrateKbps < 6 || options.bitrateKbps > 128 || options.inputFormat !== "wav" || !validWav(input)) {
+  if (input.length === 0 || input.length > MAX_AUDIO_RESPONSE_BYTES || options.timeoutMs <= 0 || !Number.isInteger(options.bitrateKbps) || options.bitrateKbps < 6 || options.bitrateKbps > 128 || options.inputFormat !== "wav" || !validWav(input)) {
     throw fail();
   }
 
@@ -108,31 +108,3 @@ export async function transcodeVoiceNote(input: Buffer, options: VoiceNoteTransc
   }
 }
 
-/** Reads a fetch body incrementally, bounding source buffering and deadline use. */
-export async function readBoundedAudio(body: ReadableStream<Uint8Array>, maxBytes: number, timeoutMs: number): Promise<Buffer> {
-  if (timeoutMs <= 0) throw fail();
-  const reader = body.getReader();
-  const chunks: Buffer[] = [];
-  let total = 0;
-  const deadline = Date.now() + timeoutMs;
-  try {
-    while (true) {
-      const remaining = deadline - Date.now();
-      if (remaining <= 0) throw fail();
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const next = await Promise.race([
-        reader.read(),
-        new Promise<never>((_, reject) => { timer = setTimeout(() => reject(fail()), remaining); })
-      ]).finally(() => { if (timer) clearTimeout(timer); });
-      if (next.done) break;
-      const chunk = Buffer.from(next.value);
-      total += chunk.length;
-      if (total > maxBytes) throw fail();
-      chunks.push(chunk);
-    }
-  } catch {
-    await reader.cancel().catch(() => {});
-    throw fail();
-  }
-  return Buffer.concat(chunks, total);
-}

@@ -10,7 +10,7 @@ describe("plugin registration integration", () => {
     let provider: SpeechProviderPlugin | undefined;
     const registerSpeechProvider = vi.fn((candidate: SpeechProviderPlugin) => { provider = candidate; });
     entry.register({ registerSpeechProvider, logger: { info: () => {}, warn: () => {}, error: () => {} } } as never);
-    const fetch = vi.fn(async () => new Response(new Uint8Array([1, 2, 3]), { status: 200 }));
+    const fetch = vi.fn(async () => new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { "content-type": "audio/opus" } }));
     vi.stubGlobal("fetch", fetch);
 
     const config = {

@@ -41,6 +41,9 @@ This plugin's own attack surface, in particular:
 - Anything reachable through the `opusenc` transcoding path: argument or path
   injection, shell invocation, temporary-file races or leftovers, unbounded
   buffering, or hangs that outlive the request deadline.
+- Bypassing the documented backend response bounds: an oversize, empty, or
+  non-audio response being accepted, a response buffered without limit, or a
+  failed response body left undrained and uncanceled.
 - Escaping the declared public SDK boundary, or the inbound-language allowlist
   applying to an agent that is not listed.
 - Configuration parsing that accepts input the manifest schema is meant to
@@ -97,6 +100,11 @@ This plugin's own attack surface, in particular:
   plugin errors expose resolved or unresolved ref contents. The
   authoritative SecretRef contract is documented in the OpenClaw source
   repository (see the plugin README for the exact files).
+- Backend audio responses are bounded and validated on every synthesis
+  surface: empty bodies, `text/*` and JSON content types, and responses over
+  16 MiB — buffered, telephony, or streamed — fail closed with the sanitized
+  provider error, and the backend response body is cancelled, never drained
+  into logs or errors.
 - `debug: true` logs routing metadata only, but that metadata still reveals
   which language and profile handled a turn. Leave it off in production unless
   you are actively diagnosing routing.

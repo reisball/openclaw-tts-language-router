@@ -3,11 +3,13 @@ import { EventEmitter } from "node:events";
 import { writeFile } from "node:fs/promises";
 import { PassThrough } from "node:stream";
 
-import type { FetchLike } from "../src/router.js";
+import { MAX_AUDIO_RESPONSE_BYTES } from "../src/audio.js";
+import type { FetchLike, FetchResponse } from "../src/router.js";
 import { createLanguageRouterProvider } from "../src/router.js";
 import type { OpusencChild, SpawnOpusenc } from "../src/transcode.js";
 
 const endpoint = "https://speech.example.test/v1/audio/speech";
+const englishText = "This is a clear English response and it will help you today.";
 
 function profiles(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -41,16 +43,39 @@ function routerConfig(overrides: Record<string, unknown> = {}): Record<string, u
   return { profiles: profiles(), routes: routes(), fallback: { profile: "fallback" }, ...overrides };
 }
 
-function request(text: string, config = routerConfig(), target: "audio-file" | "voice-note" = "audio-file") {
-  return { text, cfg: {}, providerConfig: config, target, timeoutMs: 1_000 };
+function request(text: string, config = routerConfig(), target: "audio-file" | "voice-note" | "telephony" = "audio-file", timeoutMs = 1_000) {
+  return { text, cfg: {}, providerConfig: config, target, timeoutMs };
 }
 
-function response(bytes = "audio", body: ReadableStream<Uint8Array> | null = new ReadableStream<Uint8Array>()): Awaited<ReturnType<FetchLike>> {
+function fetchHeaders(record: Record<string, string> = { "content-type": "audio/mpeg" }): FetchResponse["headers"] {
+  return { get: (name) => record[name.toLowerCase()] ?? null };
+}
+
+function streamBody(chunks: readonly Uint8Array[] = []): ReadableStream<Uint8Array> {
+  return new ReadableStream<Uint8Array>({ start(controller) { for (const chunk of chunks) controller.enqueue(chunk); controller.close(); } });
+}
+
+/** A body that never enqueues or closes, so cancellation is observable and reads stall. */
+function openBody(): { body: ReadableStream<Uint8Array>; cancelled: () => boolean } {
+  return queuedOpenBody([]);
+}
+
+/** A body with queued chunks that never closes, so mid-stream failure cancellation is observable. */
+function queuedOpenBody(chunks: readonly Uint8Array[]): { body: ReadableStream<Uint8Array>; cancelled: () => boolean } {
+  let cancelled = false;
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) { for (const chunk of chunks) controller.enqueue(chunk); },
+    cancel() { cancelled = true; }
+  });
+  return { body, cancelled: () => cancelled };
+}
+
+function response(bytes: Uint8Array | string = "audio", headers?: FetchResponse["headers"]): Awaited<ReturnType<FetchLike>> {
   return {
     ok: true,
     status: 200,
-    body,
-    arrayBuffer: async () => Buffer.from(bytes).buffer.slice(Buffer.from(bytes).byteOffset, Buffer.from(bytes).byteOffset + Buffer.from(bytes).byteLength)
+    headers: headers ?? fetchHeaders(),
+    body: streamBody([Buffer.from(bytes)])
   };
 }
 
@@ -58,8 +83,13 @@ function createTestRouter(fetch: FetchLike, debug?: (message: string) => void) {
   return createLanguageRouterProvider({ fetch, ...(debug ? { debug } : {}) });
 }
 
-function bodyResponse(bytes: Buffer): Awaited<ReturnType<FetchLike>> {
-  return response(bytes.toString("binary"), new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(bytes); controller.close(); } }));
+async function readAll(stream: ReadableStream<Uint8Array>): Promise<Buffer> {
+  const reader = stream.getReader();
+  const chunks: Buffer[] = [];
+  for (let next = await reader.read(); !next.done; next = await reader.read()) {
+    chunks.push(Buffer.from(next.value));
+  }
+  return Buffer.concat(chunks);
 }
 
 function wav(): Buffer {
@@ -93,12 +123,13 @@ describe("language router speech provider", () => {
     const fetch = vi.fn<FetchLike>().mockResolvedValue(response());
     const router = createTestRouter(fetch);
 
-    await router.synthesize(request("This is a clear English response and it will help you today."));
+    const result = await router.synthesize(request(englishText));
 
     expect(fetch).toHaveBeenCalledWith(endpoint, expect.objectContaining({ method: "POST" }));
     const body = JSON.parse(fetch.mock.calls[0]![1].body as string) as Record<string, unknown>;
     expect(body).toMatchObject({ model: "public-model", voice: "public-voice", response_format: "mp3" });
     expect(fetch.mock.calls[0]![1].headers).toMatchObject({ authorization: "Bearer test-profile-secret" });
+    expect(result.audioBuffer).toEqual(Buffer.from("audio"));
   });
 
   it("maps explicit traditional Chinese locale routes and emits only safe debug metadata", async () => {
@@ -117,7 +148,7 @@ describe("language router speech provider", () => {
   });
 
   it("uses base zh instead of global fallback when locale-specific routes are absent", async () => {
-    const fetch = vi.fn<FetchLike>().mockResolvedValue(response());
+    const fetch = vi.fn<FetchLike>().mockImplementation(async () => response());
     const router = createTestRouter(fetch);
     const config = routerConfig({ routes: routes({ "zh-CN": undefined, "zh-TW": undefined, zh: { profile: "default", model: "base-zh" } }) });
 
@@ -133,14 +164,14 @@ describe("language router speech provider", () => {
 
     await router.synthesize(request("OK"));
     expect(JSON.parse(fetch.mock.calls[0]![1].body as string).model).toBe("fallback-model");
-    await expect(router.synthesize(request("This is a clear English response and it will help you today.", routerConfig({ routes: routes({ en: { profile: "missing" } }) })))).rejects.toThrow(/unknown backend profile/);
+    await expect(router.synthesize(request(englishText, routerConfig({ routes: routes({ en: { profile: "missing" } }) })))).rejects.toThrow(/unknown backend profile/);
   });
 
   it("does not retry another profile when the selected backend fails and keeps the error safe", async () => {
     const fetch = vi.fn<FetchLike>().mockRejectedValue(new Error("private endpoint https://secret.invalid"));
     const router = createTestRouter(fetch);
 
-    await expect(router.synthesize(request("This is a clear English response and it will help you today."))).rejects.toThrow('Synthesis through backend profile "default" failed');
+    await expect(router.synthesize(request(englishText))).rejects.toThrow('Synthesis through backend profile "default" failed');
     expect(fetch).toHaveBeenCalledOnce();
   });
 
@@ -149,30 +180,30 @@ describe("language router speech provider", () => {
     const router = createTestRouter(fetch);
     const config = routerConfig({ profiles: profiles({ voiceNoteResponseFormat: "opus" }) });
 
-    const result = await router.synthesize(request("This is a clear English response and it will help you today.", config, "voice-note"));
+    const result = await router.synthesize(request(englishText, config, "voice-note"));
     expect(result).toMatchObject({ outputFormat: "opus", fileExtension: ".opus", voiceCompatible: true });
     expect(`voice${result.fileExtension}`).toBe("voice.opus");
     expect(JSON.parse(fetch.mock.calls[0]![1].body as string).response_format).toBe("opus");
   });
 
   it("requests WAV then returns native Opus metadata when buffered transcoding is opted in", async () => {
-    const fetch = vi.fn<FetchLike>().mockResolvedValue(bodyResponse(wav()));
+    const fetch = vi.fn<FetchLike>().mockResolvedValue(response(wav(), fetchHeaders({ "content-type": "audio/wav" })));
     const spawnOpusenc = successfulSpawn();
     const router = createLanguageRouterProvider({ fetch, spawnOpusenc });
     const config = routerConfig({ profiles: profiles({ voiceNoteResponseFormat: "wav", voiceNoteTranscode: { outputFormat: "opus" } }) });
 
-    const result = await router.synthesize(request("This is a clear English response and it will help you today.", config, "voice-note"));
+    const result = await router.synthesize(request(englishText, config, "voice-note"));
     expect(JSON.parse(fetch.mock.calls[0]![1].body as string).response_format).toBe("wav");
     expect(result).toMatchObject({ outputFormat: "opus", fileExtension: ".opus", voiceCompatible: true });
     expect(spawnOpusenc).toHaveBeenCalledOnce();
   });
 
   it("sanitizes buffered-transcode failures and rejects streaming voice-note transcodes", async () => {
-    const fetch = vi.fn<FetchLike>().mockResolvedValue(bodyResponse(wav()));
+    const fetch = vi.fn<FetchLike>().mockResolvedValue(response(wav(), fetchHeaders({ "content-type": "audio/wav" })));
     const spawnOpusenc = vi.fn(() => { throw new Error("/private/path https://secret.example test-key"); }) as unknown as SpawnOpusenc;
     const router = createLanguageRouterProvider({ fetch, spawnOpusenc });
     const config = routerConfig({ profiles: profiles({ voiceNoteResponseFormat: "wav", voiceNoteTranscode: { outputFormat: "opus" }, streaming: true }) });
-    const input = request("This is a clear English response and it will help you today.", config, "voice-note");
+    const input = request(englishText, config, "voice-note");
 
     const failure = await router.synthesize(input).then(
       () => undefined,
@@ -198,20 +229,21 @@ describe("language router speech provider", () => {
     const router = createTestRouter(fetch);
     const config = routerConfig({ profiles: profiles({ responseFormat }) });
 
-    const result = await router.synthesize(request("This is a clear English response and it will help you today.", config));
+    const result = await router.synthesize(request(englishText, config));
     expect(result).toMatchObject({ outputFormat: responseFormat, fileExtension: extension });
     expect(`speech${result.fileExtension}`).toBe(`speech${extension}`);
     expect(result.fileExtension.startsWith(".")).toBe(true);
   });
 
   it("streams only when the selected profile declares support", async () => {
-    const stream = new ReadableStream<Uint8Array>();
-    const fetch = vi.fn<FetchLike>().mockResolvedValue(response("audio", stream));
+    const fetch = vi.fn<FetchLike>().mockResolvedValue(response("stream-audio"));
     const router = createTestRouter(fetch);
     const supported = routerConfig({ profiles: profiles({ streaming: true }) });
 
-    await expect(router.streamSynthesize!(request("This is a clear English response and it will help you today.", supported))).resolves.toMatchObject({ audioStream: stream, fileExtension: ".mp3" });
-    await expect(router.streamSynthesize!(request("This is a clear English response and it will help you today."))).rejects.toThrow(/does not support streaming/);
+    const result = await router.streamSynthesize!(request(englishText, supported));
+    expect(await readAll(result.audioStream)).toEqual(Buffer.from("stream-audio"));
+    expect(result).toMatchObject({ fileExtension: ".mp3" });
+    await expect(router.streamSynthesize!(request(englishText))).rejects.toThrow(/does not support streaming/);
   });
 
   it("delegates configured telephony and rejects it when absent", async () => {
@@ -219,7 +251,150 @@ describe("language router speech provider", () => {
     const router = createTestRouter(fetch);
     const configured = routerConfig({ profiles: profiles({ telephony: { responseFormat: "pcm", sampleRate: 8000 } }) });
 
-    await expect(router.synthesizeTelephony!(request("This is a clear English response and it will help you today.", configured))).resolves.toMatchObject({ outputFormat: "pcm", sampleRate: 8000 });
-    await expect(router.synthesizeTelephony!(request("This is a clear English response and it will help you today."))).rejects.toThrow(/does not support telephony/);
+    await expect(router.synthesizeTelephony!(request(englishText, configured, "telephony"))).resolves.toMatchObject({ outputFormat: "pcm", sampleRate: 8000, audioBuffer: Buffer.from("pcm") });
+    await expect(router.synthesizeTelephony!(request(englishText))).rejects.toThrow(/does not support telephony/);
+  });
+
+  it.each([
+    "text/plain",
+    "text/html; charset=utf-8",
+    "application/json",
+    "application/problem+json"
+  ])("rejects a %s response behind an ok status, cancels its body, and never echoes it", async (contentType) => {
+    const tracked = openBody();
+    const fetch = vi.fn<FetchLike>().mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: fetchHeaders({ "content-type": contentType }),
+      body: tracked.body
+    });
+    const router = createTestRouter(fetch);
+
+    const failure = await router.synthesize(request(englishText)).then(
+      () => undefined,
+      (error: unknown) => error
+    );
+    expect((failure as Error).message).toBe('Synthesis through backend profile "default" failed for route "en".');
+    expect((failure as Error).message).not.toContain(contentType);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(tracked.cancelled()).toBe(true);
+  });
+
+  it("rejects empty audio bodies, actually empty or declared empty, without retrying", async () => {
+    const empty = vi.fn<FetchLike>().mockResolvedValue(response(Buffer.alloc(0)));
+    const emptyRouter = createTestRouter(empty);
+    await expect(emptyRouter.synthesize(request(englishText))).rejects.toThrow('Synthesis through backend profile "default" failed for route "en".');
+    expect(empty).toHaveBeenCalledOnce();
+
+    const tracked = openBody();
+    const declared = vi.fn<FetchLike>().mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: fetchHeaders({ "content-type": "audio/mpeg", "content-length": "0" }),
+      body: tracked.body
+    });
+    const declaredRouter = createTestRouter(declared);
+    await expect(declaredRouter.synthesize(request(englishText))).rejects.toThrow('Synthesis through backend profile "default" failed for route "en".');
+    expect(declared).toHaveBeenCalledOnce();
+    expect(tracked.cancelled()).toBe(true);
+  });
+
+  it("rejects a response that declares more than the maximum size before reading it", async () => {
+    const tracked = openBody();
+    const fetch = vi.fn<FetchLike>().mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: fetchHeaders({ "content-type": "audio/mpeg", "content-length": String(MAX_AUDIO_RESPONSE_BYTES + 1) }),
+      body: tracked.body
+    });
+    const router = createTestRouter(fetch);
+
+    await expect(router.synthesize(request(englishText))).rejects.toThrow('Synthesis through backend profile "default" failed for route "en".');
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(tracked.cancelled()).toBe(true);
+  });
+
+  it("keeps the request deadline while reading a stalled buffered body", async () => {
+    const tracked = openBody();
+    const fetch = vi.fn<FetchLike>().mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: fetchHeaders(),
+      body: tracked.body
+    });
+    const router = createTestRouter(fetch);
+
+    await expect(router.synthesize(request(englishText, routerConfig(), "audio-file", 40))).rejects.toThrow('Synthesis through backend profile "default" failed for route "en".');
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(tracked.cancelled()).toBe(true);
+  });
+
+  it("bounds streamed output: an oversize stream fails, cancels the backend body, and never retries", async () => {
+    const tracked = queuedOpenBody([Buffer.alloc(1024), Buffer.alloc(MAX_AUDIO_RESPONSE_BYTES)]);
+    const fetch = vi.fn<FetchLike>().mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: fetchHeaders(),
+      body: tracked.body
+    });
+    const router = createTestRouter(fetch);
+    const config = routerConfig({ profiles: profiles({ streaming: true }) });
+
+    const result = await router.streamSynthesize!(request(englishText, config));
+    const reader = result.audioStream.getReader();
+    const first = await reader.read();
+    expect(first.done).toBe(false);
+    expect(first.value?.byteLength).toBe(1024);
+    await expect(reader.read()).rejects.toThrow("Synthesized audio stream exceeded the maximum size.");
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(tracked.cancelled()).toBe(true);
+  });
+
+  it("keeps the request deadline for streamed output and cancels the backend body", async () => {
+    const tracked = openBody();
+    const fetch = vi.fn<FetchLike>().mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: fetchHeaders(),
+      body: tracked.body
+    });
+    const router = createTestRouter(fetch);
+    const config = routerConfig({ profiles: profiles({ streaming: true }) });
+
+    const result = await router.streamSynthesize!(request(englishText, config, "audio-file", 40));
+    await expect(result.audioStream.getReader().read()).rejects.toThrow("Synthesized audio stream exceeded the request deadline.");
+    expect(tracked.cancelled()).toBe(true);
+  });
+
+  it("cancels the backend body when the host cancels or releases a stream", async () => {
+    const config = routerConfig({ profiles: profiles({ streaming: true }) });
+
+    const cancelTracked = openBody();
+    const cancelRouter = createTestRouter(vi.fn<FetchLike>().mockResolvedValue({ ok: true, status: 200, headers: fetchHeaders(), body: cancelTracked.body }));
+    const cancelled = await cancelRouter.streamSynthesize!(request(englishText, config));
+    await cancelled.audioStream.cancel();
+    expect(cancelTracked.cancelled()).toBe(true);
+
+    const releaseTracked = openBody();
+    const releaseRouter = createTestRouter(vi.fn<FetchLike>().mockResolvedValue({ ok: true, status: 200, headers: fetchHeaders(), body: releaseTracked.body }));
+    const released = await releaseRouter.streamSynthesize!(request(englishText, config));
+    await released.release!();
+    expect(releaseTracked.cancelled()).toBe(true);
+  });
+
+  it("applies the same bounded validation to telephony output", async () => {
+    const tracked = openBody();
+    const fetch = vi.fn<FetchLike>().mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: fetchHeaders({ "content-type": "application/json" }),
+      body: tracked.body
+    });
+    const router = createTestRouter(fetch);
+    const configured = routerConfig({ profiles: profiles({ telephony: { responseFormat: "pcm", sampleRate: 8000 } }) });
+
+    await expect(router.synthesizeTelephony!(request(englishText, configured, "telephony"))).rejects.toThrow('Synthesis through backend profile "default" failed for route "en".');
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(tracked.cancelled()).toBe(true);
   });
 });

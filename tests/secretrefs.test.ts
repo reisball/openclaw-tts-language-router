@@ -132,8 +132,8 @@ describe("runtime handling of credentials", () => {
     const fetchMock = vi.fn<FetchLike>().mockResolvedValue({
       ok: true,
       status: 200,
-      body: null,
-      arrayBuffer: async () => new ArrayBuffer(3)
+      headers: { get: () => "audio/mpeg" },
+      body: null
     });
 
     const provider = createLanguageRouterProvider({

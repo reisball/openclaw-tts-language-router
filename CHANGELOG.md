@@ -19,6 +19,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Every backend audio response is now bounded and validated through one shared
+  path before it reaches OpenClaw. Buffered, telephony, and streamed synthesis
+  reject empty bodies and `text/*`/JSON content types, cap a response at
+  16 MiB whether declared by `content-length` or discovered while reading,
+  keep the request's end-to-end deadline, and cancel the backend response body
+  on every failure. Streamed output enforces the same bound, deadline, and
+  empty-body rules while it flows, and its `release` callback now cancels the
+  backend body. All such failures surface the existing sanitized provider
+  error with no cross-language retry.
 - The cold config schema accepts either a plaintext string or a structured
   SecretRef object (`{source, provider, id}`) for profile API keys and header
   values, while surrounding object schemas stay strict.

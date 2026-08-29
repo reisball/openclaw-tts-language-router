@@ -1,11 +1,13 @@
 import type { SpeechProviderPlugin } from "openclaw/plugin-sdk/core";
 
+import { audioResponseStream, MAX_AUDIO_RESPONSE_BYTES, readAudioResponse } from "./audio.js";
+import type { FetchLike, FetchResponse } from "./audio.js";
 import type { BackendProfile, RouteConfig, RouterConfig, SpeechFormat, UnknownRecord } from "./config.js";
 import { resolveRouterConfig, routeOverrides } from "./config.js";
 import type { RouteKey } from "./constants.js";
 import { ROUTER_PROVIDER_ID } from "./constants.js";
 import { detectReplyLanguage } from "./detect.js";
-import { MAX_VOICE_NOTE_INPUT_BYTES, readBoundedAudio, transcodeVoiceNote } from "./transcode.js";
+import { transcodeVoiceNote } from "./transcode.js";
 
 type BufferedRequest = Parameters<SpeechProviderPlugin["synthesize"]>[0];
 type BufferedResult = Awaited<ReturnType<SpeechProviderPlugin["synthesize"]>>;
@@ -15,14 +17,7 @@ type TelephonyRequest = Parameters<NonNullable<SpeechProviderPlugin["synthesizeT
 type TelephonyResult = Awaited<ReturnType<NonNullable<SpeechProviderPlugin["synthesizeTelephony"]>>>;
 type BackendRequest = Pick<BufferedRequest, "text" | "providerOverrides" | "timeoutMs">;
 
-export interface FetchResponse {
-  ok: boolean;
-  status: number;
-  body: ReadableStream<Uint8Array> | null;
-  arrayBuffer: () => Promise<ArrayBuffer>;
-}
-
-export type FetchLike = (input: string, init: RequestInit) => Promise<FetchResponse>;
+export type { FetchLike, FetchResponse };
 
 export interface RouterDependencies {
   fetch: FetchLike;
@@ -142,25 +137,20 @@ export function createLanguageRouterProvider(dependencies: RouterDependencies): 
     const deadline = Date.now() + req.timeoutMs;
     const sourceFormat = outputFormat(selected.profile, req.target);
     const { response, format } = await send(req, selected, sourceFormat, deadline);
-    if (needsVoiceNoteTranscode(selected.profile, req.target)) {
-      try {
-        if (!response.body) throw new Error("missing response body");
-        const source = await readBoundedAudio(response.body, MAX_VOICE_NOTE_INPUT_BYTES, remainingTimeout(deadline));
+    try {
+      const audioBuffer = await readAudioResponse(response, { maxBytes: MAX_AUDIO_RESPONSE_BYTES, timeoutMs: remainingTimeout(deadline) });
+      if (needsVoiceNoteTranscode(selected.profile, req.target)) {
         const transcode = selected.profile.voiceNoteTranscode!;
-        const audioBuffer = await transcodeVoiceNote(source, {
+        const voiceNote = await transcodeVoiceNote(audioBuffer, {
           opusencPath: transcode.opusencPath,
           bitrateKbps: transcode.bitrateKbps,
           inputFormat: format,
           timeoutMs: remainingTimeout(deadline)
         }, dependencies.spawnOpusenc);
-        return { audioBuffer, outputFormat: "opus", fileExtension: ".opus", voiceCompatible: true };
-      } catch {
-        throw backendFailure(selected.profileId, selected.routeLanguage);
+        return { audioBuffer: voiceNote, outputFormat: "opus", fileExtension: ".opus", voiceCompatible: true };
       }
-    }
-    try {
       return {
-        audioBuffer: Buffer.from(await response.arrayBuffer()),
+        audioBuffer,
         outputFormat: format,
         fileExtension: EXTENSIONS[format],
         voiceCompatible: format === "opus"
@@ -178,13 +168,18 @@ export function createLanguageRouterProvider(dependencies: RouterDependencies): 
     if (!selected.profile.streaming) throw unsupported(selected.profileId, "streaming");
     const deadline = Date.now() + req.timeoutMs;
     const { response, format } = await send(req, selected, outputFormat(selected.profile, req.target), deadline);
-    if (!response.body) throw backendFailure(selected.profileId, selected.routeLanguage);
+    let audioStream: ReadableStream<Uint8Array>;
+    try {
+      audioStream = await audioResponseStream(response, { maxBytes: MAX_AUDIO_RESPONSE_BYTES, deadline });
+    } catch {
+      throw backendFailure(selected.profileId, selected.routeLanguage);
+    }
     return {
-      audioStream: response.body,
+      audioStream,
       outputFormat: format,
       fileExtension: EXTENSIONS[format],
       voiceCompatible: format === "opus",
-      release: async () => {}
+      release: () => audioStream.cancel().catch(() => {})
     };
   }
 
@@ -194,8 +189,9 @@ export function createLanguageRouterProvider(dependencies: RouterDependencies): 
     const deadline = Date.now() + req.timeoutMs;
     const { response, format } = await send(req, selected, selected.profile.telephony.responseFormat, deadline);
     try {
+      const audioBuffer = await readAudioResponse(response, { maxBytes: MAX_AUDIO_RESPONSE_BYTES, timeoutMs: remainingTimeout(deadline) });
       return {
-        audioBuffer: Buffer.from(await response.arrayBuffer()),
+        audioBuffer,
         outputFormat: format,
         sampleRate: selected.profile.telephony.sampleRate
       };
