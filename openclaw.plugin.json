@@ -129,6 +129,7 @@
           "endpoint": {
             "type": "string",
             "minLength": 1,
+            "format": "uri",
             "pattern": "^[hH][tT][tT][pP][sS]?://[^/?#\\s@]+(?:[/?#][^\\s]*)?$",
             "description": "Trusted direct HTTP(S) /audio/speech endpoint. Absolute http:// or https:// only, with no URL-embedded credential; HTTP is intended only for trusted loopback/LAN transports. Redirects are rejected, so this must be the final endpoint."
           },

@@ -51,7 +51,7 @@ describe("manifest SecretRef contract", () => {
     const defs = manifest.configSchema.$defs as Record<string, Record<string, unknown>>;
     const endpoint = (defs.profile as { properties: Record<string, Record<string, unknown>> }).properties.endpoint;
     expect(endpoint?.type).toBe("string");
-    expect(endpoint?.format).toBeUndefined();
+    expect(endpoint?.format).toBe("uri");
     const pattern = new RegExp(String(endpoint?.pattern));
     for (const accepted of [
       "https://speech.example.test/v1/audio/speech",
@@ -83,6 +83,38 @@ describe("manifest SecretRef contract", () => {
       "   "
     ]) {
       expect(pattern.test(rejected), `${rejected} must fail the cold pattern`).toBe(false);
+    }
+  });
+
+  it("cold schema and runtime validation agree: the pinned host validator rejects malformed HTTP-looking endpoints", async () => {
+    const manifest = await readManifest();
+    const { validateJsonSchemaValue } = await import("openclaw/plugin-sdk/json-schema-runtime");
+
+    for (const endpoint of [
+      "https://speech.example.test/v1/audio/speech",
+      "http://127.0.0.1:8000/v1/audio/speech",
+      "http://[::1]:8000/v1/audio/speech",
+      "http://localhost:8000/v1/audio/speech"
+    ]) {
+      const cold = validateJsonSchemaValue({ schema: manifest.configSchema, value: config({ endpoint }), cache: false });
+      expect(cold.ok, `${endpoint} must pass cold host validation`).toBe(true);
+      expect(() => parseRouterConfig(config({ endpoint })), `${endpoint} must pass runtime validation`).not.toThrow();
+    }
+
+    // Malformed HTTP-looking URLs that satisfy the scheme/userinfo pattern but
+    // are not parseable URIs: invalid percent encoding in the host, an
+    // unterminated IPv6 literal, and an out-of-range port. Cold validation
+    // must reject exactly what runtime validation rejects — never more.
+    for (const endpoint of [
+      "https://sp%ech.example.test/v1/audio/speech",
+      "http://%41.127.0.0.1/v1/audio/speech",
+      "http://[fe80::1%eth0]/v1/audio/speech",
+      "http://[::1:8000/v1/audio/speech",
+      "http://127.0.0.1:99999/v1/audio/speech"
+    ]) {
+      const cold = validateJsonSchemaValue({ schema: manifest.configSchema, value: config({ endpoint }), cache: false });
+      expect(cold.ok, `${endpoint} must fail cold host validation`).toBe(false);
+      expect(() => parseRouterConfig(config({ endpoint })), `${endpoint} must fail runtime validation`).toThrow("profiles.local.endpoint must be an absolute http(s) URL.");
     }
   });
 
