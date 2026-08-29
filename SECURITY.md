@@ -6,7 +6,7 @@ This project is at `0.1.0` and has a single supported line: the latest released
 version on the `main` branch. Fixes are delivered as new releases rather than
 backports.
 
-The plugin targets OpenClaw hosts in the range `>=2026.8.1-beta.2 <2026.9.0`.
+The plugin targets OpenClaw hosts in the range `>=2026.8.1-beta.2 <2026.10.0`.
 Reports against hosts outside that range are still welcome, but may be closed as
 out of scope.
 
@@ -61,6 +61,12 @@ This plugin's own attack surface, in particular:
 
 ## Operator notes
 
+- This package is not published on npm. During a controlled maintenance flow
+  that updates the OpenClaw core or channel (including a host move from
+  2026.8.x to 2026.9.x), do not let the host depend on a registry lookup for
+  `openclaw-tts-language-router@0.1.0`; it does not exist in any registry.
+  Reinstall the reviewed npm-pack artifact explicitly with `npm-pack:` and
+  `--force` after rebuilding it from the reviewed source.
 - Backend credentials live in profile configuration. Keep the OpenClaw
   configuration file readable only by the account running the gateway, and
   prefer structured OpenClaw SecretRefs over plaintext so credential values do

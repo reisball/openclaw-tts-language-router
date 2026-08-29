@@ -2,13 +2,22 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-describe("public 2026.8.x SDK boundary", () => {
+describe("public 2026.8.x/2026.9.x SDK boundary", () => {
   it("does not import the private-local speech SDK or retain an ambient workaround in source", async () => {
     const sourceRoot = join(process.cwd(), "src");
-    const files = ["audio.ts", "config.ts", "constants.ts", "detect.ts", "index.ts", "inbound.ts", "router.ts"];
+    const files = ["audio.ts", "config.ts", "constants.ts", "detect.ts", "index.ts", "inbound.ts", "router.ts", "transcode.ts"];
     const source = await Promise.all(files.map(async (file) => readFile(join(sourceRoot, file), "utf8")));
     expect(source.join("\n")).not.toContain("openclaw/plugin-sdk/speech");
     await expect(readFile(join(sourceRoot, "openclaw-speech.d.ts"), "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("keeps every OpenClaw import on the documented public plugin SDK entrypoints", async () => {
+    const sourceRoot = join(process.cwd(), "src");
+    const files = ["audio.ts", "config.ts", "constants.ts", "detect.ts", "index.ts", "inbound.ts", "router.ts", "transcode.ts"];
+    const source = (await Promise.all(files.map(async (file) => readFile(join(sourceRoot, file), "utf8")))).join("\n");
+    const imported = [...source.matchAll(/from\s*["'](openclaw\/[^"']+)["']/gu)].map((match) => match[1]);
+    expect(imported).toHaveLength(2);
+    expect(new Set(imported)).toEqual(new Set(["openclaw/plugin-sdk/plugin-entry", "openclaw/plugin-sdk/core"]));
   });
 
   it("declares a bounded host range while preserving the exact build provenance", async () => {
@@ -18,13 +27,28 @@ describe("public 2026.8.x SDK boundary", () => {
         build: { openclawVersion: string; pluginSdkVersion: string };
       };
       peerDependencies: { openclaw: string };
+      devDependencies: { openclaw: string };
     };
 
-    const supportedRange = ">=2026.8.1-beta.2 <2026.9.0";
+    const supportedRange = ">=2026.8.1-beta.2 <2026.10.0";
     expect(packageJson.openclaw.compat.pluginApi).toBe(supportedRange);
     expect(packageJson.peerDependencies.openclaw).toBe(supportedRange);
     expect(packageJson.openclaw.compat.minGatewayVersion).toBe("2026.8.1-beta.2");
-    expect(packageJson.openclaw.build.openclawVersion).toBe("2026.8.1-beta.2");
-    expect(packageJson.openclaw.build.pluginSdkVersion).toBe("2026.8.1-beta.2");
+    expect(packageJson.openclaw.build.openclawVersion).toBe("2026.9.1-beta.1");
+    expect(packageJson.openclaw.build.pluginSdkVersion).toBe("2026.9.1-beta.1");
+    expect(packageJson.devDependencies.openclaw).toBe("2026.9.1-beta.1");
+  });
+
+  it("builds and resolves against the exact 2026.9.1-beta.1 development SDK", async () => {
+    const lockfile = JSON.parse(await readFile(join(process.cwd(), "package-lock.json"), "utf8")) as {
+      packages?: Record<string, { version?: string }>;
+    };
+    const sdk = lockfile.packages?.["node_modules/openclaw"];
+    expect(sdk?.version).toBe("2026.9.1-beta.1");
+
+    const entryModule = await import("openclaw/plugin-sdk/plugin-entry");
+    expect(entryModule.definePluginEntry).toBeTypeOf("function");
+    const coreDeclaration = await readFile(join(process.cwd(), "node_modules", "openclaw", "dist", "plugin-sdk", "core.d.ts"), "utf8");
+    expect(coreDeclaration).toContain("SpeechProviderPlugin");
   });
 });

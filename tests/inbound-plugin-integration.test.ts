@@ -55,7 +55,7 @@ describe("inbound language plugin hook integration", () => {
       .toEqual({ appendSystemContext: expectedInstruction });
   });
 
-  it("uses beta.2's post-STT prompt text rather than audio metadata", () => {
+  it("uses the host's post-STT prompt text rather than audio metadata", () => {
     const { hook } = registerInboundPlugin({ inboundLanguage: { enabled: true, agentIds: ["voice-agent"] } });
     // Audio processing exposes the normalized transcript in the public prompt
     // hook. This realistic prompt deliberately contains only processed text;
@@ -78,7 +78,7 @@ describe("inbound language plugin hook integration", () => {
     expect(hook!({ prompt, messages: [] }, { agentId: "safe-agent" })).toBeUndefined();
   });
 
-  it("fails closed outside the configured agent scope or when beta.2 supplies no agent id", () => {
+  it("fails closed outside the configured agent scope or when the host supplies no agent id", () => {
     const { hook } = registerInboundPlugin({ inboundLanguage: { enabled: true, agentIds: ["selected-agent"] } });
     const prompt = "This is a clear English request and it will help you today.";
 

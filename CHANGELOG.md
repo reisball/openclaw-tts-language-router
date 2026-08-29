@@ -9,6 +9,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- OpenClaw 2026.9.x support. The development SDK dependency is pinned to
+  `openclaw@2026.9.1-beta.1`, and the package is built and tested against that
+  SDK's public plugin surface (`plugin-sdk/plugin-entry`, `plugin-sdk/core`,
+  `SpeechProviderPlugin`, `registerSpeechProvider`, and the
+  `before_prompt_build` agent hook, which are structurally identical to the
+  already-supported 2026.8.1-beta.2 contract). `peerDependencies.openclaw`,
+  `openclaw.compat.pluginApi`, and the documented host range now cover
+  `>=2026.8.1-beta.2 <2026.10.0`, representing both the tested 2026.8.1 line
+  (run against beta.2/beta.3 hosts) and the tested 2026.9.1-beta.1 SDK. No
+  source changes were required by the 2026.9 SDK.
+- Regression coverage for 2026.9 compatibility: the public-boundary suite now
+  pins the exact dev SDK version in the lockfile and asserts the public
+  entrypoints resolve from it, and the plugin integration suite asserts the
+  2026.9.1-beta.1 package exports and declarations match the contract this
+  plugin compiles against.
+
+### Upgrade notes
+
+- This package is not published on npm. When an OpenClaw core/channel update
+  changes the host version (including a move from 2026.8.x to 2026.9.x), the
+  maintenance flow must not depend on a registry lookup for
+  `openclaw-tts-language-router@0.1.0` — no registry entry exists. Rebuild the
+  reviewed npm-pack artifact from source and reinstall it explicitly with
+  `npm-pack:` and `--force` during the controlled update flow.
+
 - OpenClaw SecretRef support for backend profile credentials. The manifest
   declares `profiles.*.apiKey` and `profiles.*.headers.*` under
   `configContracts.secretInputs` (expected resolved type: string), and

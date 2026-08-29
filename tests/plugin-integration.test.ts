@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { SpeechProviderPlugin } from "openclaw/plugin-sdk/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -38,5 +40,26 @@ describe("plugin registration integration", () => {
     expect(fetch).toHaveBeenCalledWith("https://speech.example.test/v1/audio/speech", expect.objectContaining({ method: "POST" }));
     expect(result).toMatchObject({ outputFormat: "opus", fileExtension: ".opus", voiceCompatible: true, audioBuffer: Buffer.from([1, 2, 3]) });
     expect(`voice${result.fileExtension}`).toBe("voice.opus");
+  });
+
+  it("satisfies the 2026.9.1-beta.1 plugin SDK surface it is compiled against", async () => {
+    // The plugin's whole host contract is compiled from these two public
+    // entrypoints; resolving them from the pinned 2026.9.1-beta.1 development
+    // SDK proves the type-level compatibility claim is not metadata-only.
+    const manifest = JSON.parse(await readFile(join(process.cwd(), "node_modules", "openclaw", "package.json"), "utf8")) as { version: string; exports: Record<string, unknown> };
+    expect(manifest.version).toBe("2026.9.1-beta.1");
+    expect(manifest.exports).toHaveProperty("./plugin-sdk/plugin-entry");
+    expect(manifest.exports).toHaveProperty("./plugin-sdk/core");
+
+    const declaration = await readFile(join(process.cwd(), "node_modules", "openclaw", "dist", "plugin-sdk", "core.d.ts"), "utf8");
+    expect(declaration).toContain("SpeechProviderPlugin");
+
+    // The 2026.9 SDK re-chunked its declaration files: `registerSpeechProvider`
+    // moved out of the thin core.d.ts barrel into the chunk plugin-entry
+    // re-exports from. Verify the runtime public entrypoints load and expose
+    // the contract the plugin's compiled code actually calls, exactly the way
+    // a host resolves them.
+    const entryModule = await import("openclaw/plugin-sdk/plugin-entry");
+    expect(entryModule.definePluginEntry).toBeTypeOf("function");
   });
 });

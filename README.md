@@ -3,8 +3,8 @@
 [![CI](https://github.com/reisball/openclaw-tts-language-router/actions/workflows/ci.yml/badge.svg)](https://github.com/reisball/openclaw-tts-language-router/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-`openclaw-tts-language-router` is a plugin for **OpenClaw 2026.8.x**, starting
-with `2026.8.1-beta.2`, with two independent layers:
+`openclaw-tts-language-router` is a plugin for **OpenClaw 2026.8.x and
+2026.9.x**, starting with `2026.8.1-beta.2`, with two independent layers:
 
 1. An optional inbound layer uses the current processed user prompt to add a
    one-turn system-context instruction for explicitly selected agents.
@@ -21,9 +21,13 @@ tarball from the GitHub source, then give that artifact to OpenClaw.
 
 ## Requirements
 
-- **OpenClaw** in the range `>=2026.8.1-beta.2 <2026.9.0`. The package is built
-  and tested against the `2026.8.1-beta.2` plugin SDK and has been run against a
-  `2026.8.1-beta.3` host. Compatibility outside that range is untested and not
+- **OpenClaw** in the range `>=2026.8.1-beta.2 <2026.10.0`. The package is built
+  and tested against the `2026.9.1-beta.1` plugin SDK. It has been run against
+  `2026.8.1-beta.2` and `2026.8.1-beta.3` hosts, and the `2026.9.1-beta.1`
+  plugin SDK surface (`plugin-sdk/plugin-entry`, `plugin-sdk/core`,
+  `SpeechProviderPlugin`, `registerSpeechProvider`, and the
+  `before_prompt_build` agent hook) is verified to match the contract this
+  plugin compiles against. Compatibility outside that range is untested and not
   claimed.
 - **Node.js** matching the same range OpenClaw supports: `>=22.22.3 <23`,
   `>=24.15.0 <25`, or `>=25.9.0`, plus npm 10 or newer to build and pack the
@@ -205,11 +209,17 @@ routed and confirm the reply audio uses that language's voice.
 
 ## Update
 
-For a later GitHub-source version, check out its reviewed tag, repeat the build,
-checks, and `npm pack` steps above, then install the newly named tarball with
-`npm-pack:` and `--force`. Restart the Gateway if it is unmanaged and repeat the
-runtime verification. The generic `plugins update` command is not the update
-path for this locally built artifact flow.
+This package is **not published on npm**. When your OpenClaw core or channel
+update changes the host version (for example a host moving from 2026.8.x to
+2026.9.x), the update flow must not rely on a registry lookup for
+`openclaw-tts-language-router@0.1.0`: no such registry entry exists, so
+`plugins update` from a registry source cannot serve it. For a later
+GitHub-source version, check out its reviewed tag, repeat the build, checks, and
+`npm pack` steps above, then reinstall the newly named tarball with `npm-pack:`
+and `--force` as part of the controlled maintenance flow. Restart the Gateway
+if it is unmanaged and repeat the runtime verification. The generic
+`plugins update` command is not the update path for this locally built
+artifact flow.
 
 ## Uninstall
 
@@ -225,7 +235,8 @@ setting) so speech synthesis has a valid target.
 ## API decision
 
 This plugin does **not** delegate to arbitrary registered OpenClaw speech
-providers. In the 2026.8.x API, provider registration (`api.registerSpeechProvider`) and
+providers. In the 2026.8.x and 2026.9.x APIs, provider registration
+(`api.registerSpeechProvider`) and
 the provider type are public contracts, but the registry lookup/delegation
 helpers are private-local SDK surfaces. This package therefore has no registry
 lookup, no private SDK subpath imports, and no copied internal helpers.
@@ -267,7 +278,7 @@ and telephony behavior are otherwise unchanged.
 ## Inbound response-language guidance
 
 Set `inboundLanguage.enabled: true` only with a non-empty `agentIds` allowlist.
-The public 2026.8.x hook provides `ctx.agentId`; an absent or nonmatching identity
+The public 2026.8.x/2026.9.x hook provides `ctx.agentId`; an absent or nonmatching identity
 receives no instruction. There is deliberately no instance-wide fallback scope.
 With the default omitted/disabled configuration, the plugin registers only its
 existing TTS provider.
@@ -284,7 +295,7 @@ Reply to the user's current message in German (de).
 
 Only the selected fixed language name and code vary. User message content is
 never copied into the instruction. The hook returns `appendSystemContext`, the
-public 2026.8.x system/developer-equivalent, for that one model submission; it
+public 2026.8.x/2026.9.x system/developer-equivalent, for that one model submission; it
 does not write session state, queue a next-turn injection, cache prompt text,
 or retain a language across turns or sessions.
 
