@@ -49,16 +49,27 @@ export function asRecord(value: unknown): UnknownRecord | undefined {
 }
 
 /**
- * Reads one credential value. Accepts only non-empty strings; every blank or
- * non-string value that reaches the plugin runtime fails closed with one
- * generic, path-only error. Credentials arrive as host-materialized or
- * plaintext strings, so the plugin performs no credential-type classification
- * of its own and its diagnostics never include credential or object content.
+ * Reads one credential value that must be present. Accepts only non-empty
+ * strings; every explicitly configured blank or non-string value — including
+ * an own property explicitly set to `undefined`, which is present in the
+ * record rather than omitted — fails closed with one generic, path-only
+ * error. Credentials arrive as host-materialized or plaintext strings, so
+ * the plugin performs no credential-type classification of its own and its
+ * diagnostics never include credential or object content.
  */
-function resolvedCredentialString(value: unknown, path: string): string | undefined {
-  if (value === undefined) return undefined;
+function requiredCredentialString(value: unknown, path: string): string {
   if (typeof value === "string" && value.trim() !== "") return value;
   throw new Error(`${path}: unsupported credential value.`);
+}
+
+/**
+ * Reads one credential value that may be omitted entirely. Only a genuinely
+ * absent own property (`Object.hasOwn` false) stays optional; an own property
+ * present with `undefined` or any other blank/non-string value fails closed.
+ */
+function optionalCredentialString(record: UnknownRecord, key: string, path: string): string | undefined {
+  if (!Object.hasOwn(record, key)) return undefined;
+  return requiredCredentialString(record[key], `${path}.${key}`);
 }
 
 function optionalNonEmptyString(value: unknown, path: string): string | undefined {
@@ -114,8 +125,7 @@ function parseStringMap(value: unknown, path: string): Record<string, string> | 
   return Object.fromEntries(
     Object.entries(record).map(([key, item]) => {
       if (item === undefined) throw new Error(`${path}.${key}: missing credential value.`);
-      const resolved = resolvedCredentialString(item, `${path}.${key}`);
-      return [key, resolved as string];
+      return [key, requiredCredentialString(item, `${path}.${key}`)];
     })
   );
 }
@@ -160,7 +170,7 @@ function parseProfile(value: unknown, path: string): BackendProfile {
   } catch {
     throw new Error(`${path}.endpoint must be an absolute http(s) URL.`);
   }
-  const apiKey = resolvedCredentialString(record.apiKey, `${path}.apiKey`);
+  const apiKey = optionalCredentialString(record, "apiKey", path);
   const headers = parseStringMap(record.headers, `${path}.headers`);
   const profileOverrides = record.overrides === undefined ? undefined : asRecord(record.overrides);
   if (record.overrides !== undefined && !profileOverrides) throw new Error(`${path}.overrides must be an object when provided.`);

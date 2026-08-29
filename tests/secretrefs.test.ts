@@ -1,8 +1,10 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { parseRouterConfig } from "../src/config.js";
+import type { FetchLike } from "../src/router.js";
+import { createLanguageRouterProvider } from "../src/router.js";
 
 type Manifest = {
   configContracts?: {
@@ -114,6 +116,42 @@ describe("runtime handling of credentials", () => {
     [{ headers: { "x-tenant": "" } }]
   ])("never silently drops a configured header credential %#", (profile) => {
     expect(() => parseRouterConfig(config(profile))).toThrow(/headers\.x-tenant/);
+  });
+
+  it("accepts a genuinely omitted apiKey as the documented optional behavior", () => {
+    const profile = parseRouterConfig(config({})).profiles.local!;
+    expect(Object.hasOwn(profile, "apiKey")).toBe(false);
+    expect(profile.apiKey).toBeUndefined();
+  });
+
+  it("rejects an explicitly configured apiKey: undefined as a present non-string credential", () => {
+    expect(() => parseRouterConfig(config({ apiKey: undefined }))).toThrow("profiles.local.apiKey: unsupported credential value.");
+  });
+
+  it("synthesis fails closed before any backend request when the API key is explicitly configured as non-string", async () => {
+    const fetchMock = vi.fn<FetchLike>().mockResolvedValue({
+      ok: true,
+      status: 200,
+      body: null,
+      arrayBuffer: async () => new ArrayBuffer(3)
+    });
+
+    const provider = createLanguageRouterProvider({
+      fetch: fetchMock,
+      debug: () => {}
+    });
+    const request = {
+      text: "This is a clear English response and it will help you today.",
+      cfg: {},
+      providerConfig: config({ apiKey: undefined }),
+      target: "voice-note",
+      timeoutMs: 1_000
+    } as never;
+
+    await expect(provider.synthesize!(request)).rejects.toThrow(/unsupported credential value/);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(provider.isConfigured({ cfg: {}, providerConfig: config({ apiKey: undefined }) } as never)).toBe(false);
+    expect(provider.isConfigured({ cfg: {}, providerConfig: config({}) } as never)).toBe(true);
   });
 
   it("credential diagnostics contain only the configuration path", () => {
