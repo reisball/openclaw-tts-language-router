@@ -35,8 +35,6 @@ function config(profile: Record<string, unknown>): Record<string, unknown> {
   };
 }
 
-const secretRef = Object.freeze({ source: "env", provider: "default", id: "TTS_API_KEY" });
-
 describe("manifest SecretRef contract", () => {
   it("declares secretInputs for profile apiKey and header values with string expectation", async () => {
     const manifest = await readManifest();
@@ -96,10 +94,9 @@ describe("runtime handling of credentials", () => {
   it.each([
     [{ apiKey: {} }, /apiKey: unsupported credential value/],
     [{ apiKey: [] }, /apiKey: unsupported credential value/],
-    [{ apiKey: { source: "carrier-pigeon", provider: "default", id: "X" } }, /apiKey: unsupported credential value/],
-    [{ apiKey: { source: "env", provider: "", id: "X" } }, /apiKey: unsupported credential value/],
-    [{ apiKey: { source: "env", provider: "default" } }, /apiKey: unsupported credential value/],
     [{ apiKey: "" }, /apiKey: unsupported credential value/],
+    [{ apiKey: "   " }, /apiKey: unsupported credential value/],
+    [{ apiKey: 123 }, /apiKey: unsupported credential value/],
     [{ headers: { "x-tenant": {} } }, /headers\.x-tenant: unsupported credential value/],
     [{ headers: { "x-tenant": [] } }, /headers\.x-tenant: unsupported credential value/],
     [{ headers: { "x-tenant": undefined } }, /headers\.x-tenant: missing credential value/],
@@ -107,7 +104,7 @@ describe("runtime handling of credentials", () => {
     [{ headers: { "x-tenant": "" } }, /headers\.x-tenant: unsupported credential value/],
     [{ headers: { "x-tenant": "   " } }, /headers\.x-tenant: unsupported credential value/],
     [{ headers: { "x-tenant": 123 } }, /headers\.x-tenant: unsupported credential value/]
-  ])("fails closed on malformed or non-string credential values %#", (profile, error) => {
+  ])("fails closed on blank or non-string credential values %#", (profile, error) => {
     expect(() => parseRouterConfig(config(profile))).toThrow(error);
   });
 
@@ -119,46 +116,26 @@ describe("runtime handling of credentials", () => {
     expect(() => parseRouterConfig(config(profile))).toThrow(/headers\.x-tenant/);
   });
 
-  it("header failure diagnostics reveal only the config path, not secret material", () => {
+  it("credential diagnostics contain only the configuration path", () => {
     let message = "";
     try {
-      parseRouterConfig(config({ headers: { "x-tenant": { source: "store", provider: "tenant-store", id: "TENANT_TOKEN" } } }));
+      parseRouterConfig(config({ apiKey: 42 }));
       expect.unreachable("configuration must be rejected.");
     } catch (error) {
       message = (error as Error).message;
     }
-    expect(message).toBe("profiles.local.headers.x-tenant: unresolved or non-string SecretRef.");
-    expect(message).not.toContain("tenant-store");
-    expect(message).not.toContain("TENANT_TOKEN");
+    expect(message).toBe("profiles.local.apiKey: unsupported credential value.");
   });
 
-  it.each([
-    [{ apiKey: secretRef }, "profiles.local.apiKey"],
-    [{ apiKey: { source: "file", provider: "filemain", id: "/tts/tenantHeader" } }, "profiles.local.apiKey"],
-    [{ headers: { "x-tenant": { source: "store", provider: "default", id: "TENANT" } } }, "profiles.local.headers.x-tenant"]
-  ])("fails closed on unresolved SecretRef objects %# without echoing their content", (profile, expectedPath) => {
-    let message = "";
-    try {
-      parseRouterConfig(config(profile));
-      expect.unreachable("parseRouterConfig must reject unresolved SecretRef objects.");
-    } catch (error) {
-      message = (error as Error).message;
-    }
-    expect(message).toContain(expectedPath);
-    expect(message).toContain("unresolved or non-string SecretRef");
-  });
-
-  it("diagnostics never echo credential object content", () => {
-    const secret = { source: "env", provider: "super-secret-provider", id: "SKY_HIGH_TOKEN" };
-    let message = "";
-    try {
-      parseRouterConfig(config({ apiKey: secret }));
-    } catch (error) {
-      message = (error as Error).message;
-    }
-    expect(message).toContain("profiles.local.apiKey");
-    expect(message).not.toContain("super-secret-provider");
-    expect(message).not.toContain("SKY_HIGH_TOKEN");
-    expect(message).not.toBe("");
+  it("credential rejection is value-blind: identical diagnostics for any non-string object", () => {
+    const messages = [ {}, { source: "env", provider: "p", id: "I" }, [], 123, null ].map((value) => {
+      try {
+        parseRouterConfig(config({ apiKey: value }));
+      } catch (error) {
+        return (error as Error).message;
+      }
+      return "";
+    });
+    expect(messages.every((message) => message === "profiles.local.apiKey: unsupported credential value.")).toBe(true);
   });
 });

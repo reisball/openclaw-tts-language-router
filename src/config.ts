@@ -48,35 +48,17 @@ export function asRecord(value: unknown): UnknownRecord | undefined {
     : undefined;
 }
 
-const SECRET_REF_SOURCES = new Set(["env", "file", "exec", "store"]);
-
-function isPlausibleSecretRef(value: unknown): boolean {
-  const record = asRecord(value);
-  if (!record) return false;
-  return (
-    typeof record.source === "string" &&
-    SECRET_REF_SOURCES.has(record.source) &&
-    typeof record.provider === "string" &&
-    record.provider.trim() !== "" &&
-    typeof record.id === "string" &&
-    record.id.trim() !== ""
-  );
-}
-
 /**
- * Reads one credential value after OpenClaw SecretRef materialization.
- * Accepts only plaintext strings and non-empty resolved strings; an
- * unresolved or malformed object fails closed. Diagnostics never include the
- * credential value or object content. In production only the host resolves
- * SecretRefs; an export never sees a post-materialization ref object.
+ * Reads one credential value. Accepts only non-empty strings; every blank or
+ * non-string value that reaches the plugin runtime fails closed with one
+ * generic, path-only error. Credentials arrive as host-materialized or
+ * plaintext strings, so the plugin performs no credential-type classification
+ * of its own and its diagnostics never include credential or object content.
  */
 function resolvedCredentialString(value: unknown, path: string): string | undefined {
   if (value === undefined) return undefined;
   if (typeof value === "string" && value.trim() !== "") return value;
-  const detail = isPlausibleSecretRef(value)
-    ? "unresolved or non-string SecretRef"
-    : "unsupported credential value";
-  throw new Error(`${path}: ${detail}.`);
+  throw new Error(`${path}: unsupported credential value.`);
 }
 
 function optionalNonEmptyString(value: unknown, path: string): string | undefined {
@@ -120,10 +102,10 @@ function parseFormat(value: unknown, path: string): SpeechFormat | undefined {
 }
 
 /**
- * Parses materialized header map values. Header entries are credential
- * fields: a configured header whose value is missing, empty, or not a
- * non-empty string fails closed — it is never silently dropped or accepted.
- * Diagnostics never echo the header value or SecretRef object content.
+ * Parses header map values. Header entries are credential fields: a
+ * configured header whose value is missing, empty, or not a non-empty string
+ * fails closed — it is never silently dropped or accepted. Diagnostics never
+ * echo the header value or any object content.
  */
 function parseStringMap(value: unknown, path: string): Record<string, string> | undefined {
   if (value === undefined) return undefined;
