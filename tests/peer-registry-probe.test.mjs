@@ -3,12 +3,36 @@ import process from "node:process";
 import { describe, expect, it } from "vitest";
 
 import { runWithRegistryProbe } from "./helpers/registry-probe-subprocess.mjs";
+import {
+  CANONICAL_NPM_REGISTRY_ENVELOPES,
+  hardNpmEnvelopeMutations
+} from "./helpers/npm-registry-envelopes.mjs";
 
 const root = process.cwd();
 const smokeScript = join(root, "scripts", "verify-peer-install.mjs");
 const runPeerProbe = (options) => runWithRegistryProbe({ smokeScript, cwd: root, ...options });
+const hardEnvelopeCases = CANONICAL_NPM_REGISTRY_ENVELOPES.flatMap(hardNpmEnvelopeMutations);
 
 describe("exact latest-peer registry probe subprocess", () => {
+  it.each(CANONICAL_NPM_REGISTRY_ENVELOPES)("accepts the complete $label and cleans up", async ({ stdout, stderr }) => {
+    const { result, remainingHostTrees } = await runPeerProbe({ stdout, stderr });
+
+    expect(result.error).toBeUndefined();
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("Skipped packed peer-install verification");
+    expect(remainingHostTrees).toEqual([]);
+  });
+
+  it.each(hardEnvelopeCases)("rejects $label without laundering its root cause", async ({ stdout, stderr }) => {
+    const { result, remainingHostTrees } = await runPeerProbe({ stdout, stderr });
+
+    expect(result.error).toBeUndefined();
+    expect(result.status).not.toBe(0);
+    expect(result.stdout).not.toContain("Skipped packed peer-install verification");
+    expect(result.stderr).toContain("was not a recognized transient registry failure");
+    expect(remainingHostTrees).toEqual([]);
+  });
+
   it.each([
     ["transient DNS failure", "npm error code EAI_AGAIN\nnpm error request to https://registry.npmjs.org/openclaw failed, reason: getaddrinfo EAI_AGAIN registry.npmjs.org"],
     ["transient connection failure", "npm error code ECONNREFUSED\nnpm error connect ECONNREFUSED"],

@@ -25,6 +25,15 @@ const TRANSIENT_REGISTRY_ERROR_CODES = new Set([
   "E503",
   "E504"
 ]);
+const TRANSIENT_NETWORK_ERROR_CODES = new Set([
+  "EAI_AGAIN",
+  "ENOTFOUND",
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "ETIMEDOUT",
+  "EHOSTUNREACH",
+  "ENETUNREACH"
+]);
 const TRANSIENT_REGISTRY_HTTP_PATTERN =
   /\b(?:500 Internal Server Error|502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout)\b/iu;
 const TRANSIENT_REGISTRY_HTTP_DIAGNOSTIC_PATTERN =
@@ -48,6 +57,96 @@ function isPlainTransientEvidence(value) {
   const requestFailure = /^request to \S+ failed, reason:\s+(.+)$/iu.exec(value);
   if (requestFailure) return TRANSIENT_REGISTRY_OPERATION_DIAGNOSTIC_PATTERN.test(requestFailure[1]);
   return TRANSIENT_REGISTRY_OPERATION_DIAGNOSTIC_PATTERN.test(value);
+}
+
+const NPM_PROXY_HELP = "If you are behind a proxy, please make sure that the 'proxy' config is set properly.  See: 'npm help config'";
+const NPM_PROXY_HELP_LINES = [
+  "If you are behind a proxy, please make sure that the",
+  "'proxy' config is set properly.  See: 'npm help config'"
+];
+const CANONICAL_FETCH_STACK_PATTERNS = [
+  /^at ClientRequest\.<anonymous> \((?:[A-Z]:[\\/]|\/).+[\\/]npm[\\/]node_modules[\\/]minipass-fetch[\\/]lib[\\/]index\.js:\d+:\d+\)$/iu,
+  /^at ClientRequest\.emit \(node:events:\d+:\d+\)$/u,
+  /^at emitErrorEvent \(node:_http_client:\d+:\d+\)$/u,
+  /^at _destroy \(node:_http_client:\d+:\d+\)$/u,
+  /^at onSocketNT \(node:_http_client:\d+:\d+\)$/u,
+  /^at process\.processTicksAndRejections \(node:internal\/process\/task_queues:\d+:\d+\) \{$/u
+];
+
+function hasExactKeys(value, expectedKeys) {
+  return typeof value === "object" && value !== null && !Array.isArray(value) &&
+    Object.keys(value).sort().join("\0") === [...expectedKeys].sort().join("\0");
+}
+
+function parseCanonicalFetchError(value) {
+  const match = /^FetchError: request to (https?:\/\/\S+) failed, reason: (.+)$/u.exec(value);
+  if (!match || !isPlainTransientEvidence(match[2])) return null;
+  const codes = [...match[2].matchAll(ERROR_CODE_PATTERN)].map((entry) => entry[0].toUpperCase());
+  if (codes.length !== 1 || !TRANSIENT_NETWORK_ERROR_CODES.has(codes[0])) return null;
+  return { requestUrl: match[1], reason: match[2], code: codes[0] };
+}
+
+function parseCanonicalNpmJsonEnvelope(stdout) {
+  let parsed;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return null;
+  }
+  if (!hasExactKeys(parsed, ["error"]) || !hasExactKeys(parsed.error, ["code", "summary", "detail"])) return null;
+  const { code, summary, detail } = parsed.error;
+  if (typeof code !== "string" || typeof summary !== "string" || typeof detail !== "string") return null;
+  const fetchError = parseCanonicalFetchError(summary);
+  if (!fetchError || code !== fetchError.code) return null;
+  if (detail !== NPM_PROXY_HELP && detail !== NPM_PROXY_HELP_LINES.join("\n")) return null;
+  return { ...fetchError, proxyHelp: detail };
+}
+
+function parseNpmErrorDiagnostics(stderr) {
+  if (stderr.length === 0 || !stderr.endsWith("\n")) return null;
+  const diagnostics = [];
+  for (const line of stderr.slice(0, -1).split(/\r?\n/u)) {
+    const match = /^npm (?:error|ERR!)(?:\s+(.*))?$/u.exec(line);
+    if (!match) return null;
+    diagnostics.push((match[1] ?? "").trim());
+  }
+  return diagnostics;
+}
+
+function isCanonicalNpmFetchEnvelope(stdout, stderr) {
+  const jsonEnvelope = parseCanonicalNpmJsonEnvelope(stdout);
+  const diagnostics = parseNpmErrorDiagnostics(stderr);
+  if (!jsonEnvelope || !diagnostics || ![20, 21].includes(diagnostics.length)) return false;
+
+  const code = /^code ([A-Z0-9_]+)$/u.exec(diagnostics[0])?.[1];
+  const syscall = /^syscall (connect)$/u.exec(diagnostics[1])?.[1];
+  const errno = /^errno ([A-Z0-9_]+)$/u.exec(diagnostics[2])?.[1];
+  const stderrFetchError = parseCanonicalFetchError(diagnostics[3]);
+  if (!code || !syscall || !errno || !stderrFetchError) return false;
+  if (code !== errno || code !== stderrFetchError.code || code !== jsonEnvelope.code) return false;
+  if (!CANONICAL_FETCH_STACK_PATTERNS.every((pattern, index) => pattern.test(diagnostics[index + 4]))) return false;
+
+  const contextCode = /^code: '([A-Z0-9_]+)',$/u.exec(diagnostics[10])?.[1];
+  const contextErrno = /^errno: '([A-Z0-9_]+)',$/u.exec(diagnostics[11])?.[1];
+  const contextSyscall = /^syscall: '(connect)',$/u.exec(diagnostics[12])?.[1];
+  const address = /^address: '([^']+)',$/u.exec(diagnostics[13])?.[1];
+  const portText = /^port: (\d+),$/u.exec(diagnostics[14])?.[1];
+  const type = /^type: '(system)'$/u.exec(diagnostics[15])?.[1];
+  const port = Number(portText);
+  if (contextCode !== code || contextErrno !== code || contextSyscall !== syscall || type !== "system") return false;
+  if (!address || !/^(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9A-F:]+)$/iu.test(address)) return false;
+  if (!Number.isSafeInteger(port) || port < 1 || port > 65_535) return false;
+  if (diagnostics[16] !== "}" || diagnostics[17] !== "") return false;
+  if (!stderrFetchError.reason.endsWith(`${address}:${port}`) ||
+    stderrFetchError.requestUrl !== jsonEnvelope.requestUrl || stderrFetchError.reason !== jsonEnvelope.reason) return false;
+
+  const trailing = diagnostics.slice(18);
+  const logPattern = /^A complete log of this run can be found in:\s+.+-debug-\d+\.log$/iu;
+  if (trailing.length === 2) {
+    return jsonEnvelope.proxyHelp === NPM_PROXY_HELP && trailing[0] === NPM_PROXY_HELP && logPattern.test(trailing[1]);
+  }
+  return jsonEnvelope.proxyHelp === NPM_PROXY_HELP_LINES.join("\n") && trailing.length === 3 &&
+    trailing[0] === NPM_PROXY_HELP_LINES[0] && trailing[1] === NPM_PROXY_HELP_LINES[1] && logPattern.test(trailing[2]);
 }
 
 function isRecognizedTransientDiagnostic(line) {
@@ -79,10 +178,12 @@ function isRecognizedTransientDiagnostic(line) {
   return isPlainTransientEvidence(line);
 }
 
-function isTransientRegistryFailure(output) {
+function isTransientRegistryFailure(stdout, stderr) {
+  const output = `${stdout}\n${stderr}`;
   if (HARD_REGISTRY_FAILURE_PATTERNS.some((pattern) => pattern.test(output))) return false;
   const allCodes = [...output.matchAll(ERROR_CODE_PATTERN)].map((match) => match[0].toUpperCase());
   if (allCodes.some((code) => !TRANSIENT_REGISTRY_ERROR_CODES.has(code))) return false;
+  if (isCanonicalNpmFetchEnvelope(stdout, stderr)) return true;
 
   const lines = output.split(/\r?\n/u).map((line) => line.trim()).filter(Boolean);
   if (lines.length === 0 || !lines.every(isRecognizedTransientDiagnostic)) return false;
@@ -99,8 +200,9 @@ export function evaluateNpmViewVersionProbe(result, { expectedVersion, label = "
     );
   }
   if (result.status !== 0) {
-    const output = `${String(result.stdout ?? "")}\n${String(result.stderr ?? "")}`;
-    if (isTransientRegistryFailure(output)) return { skipped: true };
+    const stdout = String(result.stdout ?? "");
+    const stderr = String(result.stderr ?? "");
+    if (isTransientRegistryFailure(stdout, stderr)) return { skipped: true };
     throw new Error(`${label} failed with status ${String(result.status)} and was not a recognized transient registry failure.`);
   }
 
