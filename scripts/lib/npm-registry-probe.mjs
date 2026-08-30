@@ -29,9 +29,12 @@ const TRANSIENT_REGISTRY_HTTP_PATTERN =
   /\b(?:500 Internal Server Error|502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout)\b/iu;
 const TRANSIENT_REGISTRY_HTTP_DIAGNOSTIC_PATTERN =
   /^(?:500 Internal Server Error|502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout)(?:\s+-\s+(?:GET|HEAD|POST)\s+https?:\/\/\S+)?$/iu;
-const TRANSIENT_REGISTRY_OPERATION_DIAGNOSTIC_PATTERN =
-  /^(?:connect (?:ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH)(?: (?:\d{1,3}(?:\.\d{1,3}){3}|\[[0-9A-F:]+\]):\d+)?|(?:read|write) (?:ECONNRESET|ETIMEDOUT)|getaddrinfo (?:EAI_AGAIN|ENOTFOUND) [A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?)$/iu;
-const ERROR_CODE_PATTERN = /\bE[A-Z][A-Z0-9_]*\b/gu;
+const NODE_NETWORK_ENDPOINT_SOURCE = String.raw`(?:\d{1,3}(?:\.\d{1,3}){3}|\[[0-9A-F:]+\]|[0-9A-F]*:[0-9A-F:]+):\d+`;
+const TRANSIENT_REGISTRY_OPERATION_DIAGNOSTIC_PATTERN = new RegExp(
+  String.raw`^(?:connect (?:ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH)(?: ${NODE_NETWORK_ENDPOINT_SOURCE}(?: - Local \(${NODE_NETWORK_ENDPOINT_SOURCE}\))?)?|(?:read|write) (?:ECONNRESET|ETIMEDOUT)|getaddrinfo (?:EAI_AGAIN|ENOTFOUND) [A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?)$`,
+  "iu"
+);
+const ERROR_CODE_PATTERN = /\bE[A-Z0-9][A-Z0-9_]*\b/gu;
 const NPM_ERROR_PREFIX_PATTERN = /^npm (?:error|ERR!)\s+/iu;
 
 function isJsonStructure(line) {

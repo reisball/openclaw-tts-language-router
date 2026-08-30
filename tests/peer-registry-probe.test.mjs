@@ -13,7 +13,9 @@ describe("exact latest-peer registry probe subprocess", () => {
     ["transient DNS failure", "npm error code EAI_AGAIN\nnpm error request to https://registry.npmjs.org/openclaw failed, reason: getaddrinfo EAI_AGAIN registry.npmjs.org"],
     ["transient connection failure", "npm error code ECONNREFUSED\nnpm error connect ECONNREFUSED"],
     ["transient endpoint timeout", "npm error code ETIMEDOUT\nnpm error request to https://registry.npmjs.org/openclaw failed, reason: connect ETIMEDOUT 203.0.113.10:443"],
+    ["transient IPv6 route failure", "npm error code ENETUNREACH\nnpm error connect ENETUNREACH 2001:db8::1:443 - Local (:::0)"],
     ["transient socket read failure", "npm error code ECONNRESET\nnpm error read ECONNRESET"],
+    ["transient numeric registry code", "npm error code E503"],
     ["transient registry availability failure", "npm error code E503\n503 Service Unavailable"],
     ["transient registry HTTP availability failure", "503 Service Unavailable"]
   ])("accepts a %s, reports the skip, and removes the temporary peer tree", async (_label, stderr) => {
@@ -45,6 +47,7 @@ describe("exact latest-peer registry probe subprocess", () => {
     ["inline authorization text", "npm error code ETIMEDOUT\nnpm error connect ETIMEDOUT auth=required"],
     ["inline npm configuration text", "npm error code EAI_AGAIN\nnpm error request to https://registry.npmjs.org/openclaw failed, reason: getaddrinfo EAI_AGAIN registry.npmjs.org cafile=/isolated/ca.pem"],
     ["inline certificate text", "npm error code ETIMEDOUT\nnpm error request to https://registry.npmjs.org/openclaw failed, reason: connect ETIMEDOUT registry.npmjs.org:443 certificate=revoked"],
+    ["an IPv6 diagnostic suffix", "npm error code ENETUNREACH\nnpm error connect ENETUNREACH 2001:db8::1:443 - Local (:::0) certificate=untrusted"],
     ["an unknown operation suffix", "npm error code ETIMEDOUT\nnpm error connect ETIMEDOUT unexpected-suffix"],
     ["a code-less operation", "npm error connect registry.npmjs.org:443"]
   ])("rejects a transient prefix followed by %s and cleans up", async (_label, stderr) => {
@@ -78,7 +81,8 @@ describe("exact latest-peer registry probe subprocess", () => {
     ["missing package or version", "npm error code E404\n404 Not Found - No match found for version\ncause ECONNRESET"],
     ["authentication failure", "npm error code E401\nUnable to authenticate\ncause ETIMEDOUT"],
     ["configuration failure", "npm error code ERR_INVALID_URL\nInvalid npm configuration\ncause ENOTFOUND"],
-    ["unknown failure", "npm error code EUNKNOWN\nAn unknown registry failure occurred\ncause ECONNRESET"]
+    ["unknown failure", "npm error code EUNKNOWN\nAn unknown registry failure occurred\ncause ECONNRESET"],
+    ["unrecognized numeric registry code", "npm error code E505"]
   ])("rejects a %s, preserves cleanup, and does not report a skip", async (_label, stderr) => {
     const { result, remainingHostTrees } = await runPeerProbe({ stderr });
 
