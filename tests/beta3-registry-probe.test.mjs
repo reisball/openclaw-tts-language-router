@@ -11,7 +11,7 @@ const runBeta3Probe = (options) => runWithRegistryProbe({ smokeScript, cwd: root
 
 describe("exact beta.3 registry probe subprocess", () => {
   it.each([
-    ["transient DNS failure", "npm error code EAI_AGAIN\nnpm error request to registry failed"],
+    ["transient DNS failure", "npm error code EAI_AGAIN\nnpm error request to https://registry.npmjs.org/openclaw failed, reason: getaddrinfo EAI_AGAIN registry.npmjs.org"],
     ["transient connection failure", "npm error code ECONNREFUSED\nnpm error connect ECONNREFUSED"],
     ["transient registry availability failure", "npm error code E503\n503 Service Unavailable"],
     ["transient registry HTTP availability failure", "503 Service Unavailable"]
@@ -36,6 +36,31 @@ describe("exact beta.3 registry probe subprocess", () => {
     expect(result.status).not.toBe(0);
     expect(result.stdout).not.toContain("Skipped exact OpenClaw");
     expect(result.stderr).toContain("was not a recognized transient registry failure");
+    expect(remainingHostTrees).toEqual([]);
+  });
+
+  it.each([
+    ["a transient timeout plus an expired token", "npm error code ETIMEDOUT\nnpm error Expired or revoked token."],
+    ["an unknown code plus an HTTP 503", "npm error code EUNKNOWN\nnpm error 503 Service Unavailable"],
+    ["a transient code plus an additional unknown diagnostic", "npm error code ETIMEDOUT\nnpm error unexpected certificate state"],
+    ["a code-less npm diagnostic", "npm error request to registry.npmjs.org failed"],
+    ["an HTTP 503 with an unparsed suffix", "npm error 503 Service Unavailable with unexpected certificate state"]
+  ])("rejects %s and cleans the complete temporary host tree", async (_label, stderr) => {
+    const { result, remainingHostTrees } = await runBeta3Probe({ stderr });
+
+    expect(result.error).toBeUndefined();
+    expect(result.status).not.toBe(0);
+    expect(result.stdout).not.toContain("Skipped exact OpenClaw");
+    expect(result.stderr).toContain("was not a recognized transient registry failure");
+    expect(remainingHostTrees).toEqual([]);
+  });
+
+  it("cleans the temporary host tree when isolated environment construction fails before the probe", async () => {
+    const { result, remainingHostTrees } = await runBeta3Probe({ omitPath: true });
+
+    expect(result.error).toBeUndefined();
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain("isolated smoke requires PATH");
     expect(remainingHostTrees).toEqual([]);
   });
 

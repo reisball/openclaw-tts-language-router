@@ -1,6 +1,23 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { basename, isAbsolute, relative, resolve } from "node:path";
+import { Buffer } from "node:buffer";
+import { createHash } from "node:crypto";
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  fsyncSync,
+  ftruncateSync,
+  lstatSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  statSync,
+  writeFileSync
+} from "node:fs";
+import { basename, isAbsolute, relative, resolve, sep } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { TextDecoder } from "node:util";
 
 export const BETA3_HOST_VERSION = "2026.8.1-beta.3";
 export const PLUGIN_ID = "openclaw-tts-language-router";
@@ -121,40 +138,189 @@ export function gatewaySafeConfig(documentedConfig, logFile) {
   return config;
 }
 
-const BETA3_LIFECYCLE_RUNTIME_SOURCE =
+export const BETA3_LIFECYCLE_RUNTIME_SOURCE =
   'return process.platform === "win32" ? path.join(os.homedir(), "AppData", "Local", "OpenClaw", "locks") : "/tmp";';
 
-export function isolateBeta3LifecycleRuntime({ workspace, hostRoot, lifecycleRuntime }) {
+export const BETA3_COORDINATOR_ACQUIRE_SOURCE =
+  "database.exec(`PRAGMA busy_timeout = ${busyTimeoutMs}; BEGIN EXCLUSIVE;`);";
+const BETA3_COORDINATOR_PROOF_TABLE = "openclaw_host_contract_lifecycle_proof";
+const BETA3_COORDINATOR_PROOF_CONTRACT = "issue-4-beta3-host-contract";
+const BETA3_COORDINATOR_PROOF_PURPOSE = "real-gateway-lifecycle-coordinator";
+const BETA3_COORDINATOR_ACQUIRE_REPLACEMENT =
+  "database.exec(`CREATE TABLE IF NOT EXISTS openclaw_host_contract_lifecycle_proof (contract TEXT PRIMARY KEY, host_version TEXT NOT NULL, purpose TEXT NOT NULL) STRICT; INSERT OR REPLACE INTO openclaw_host_contract_lifecycle_proof (contract, host_version, purpose) VALUES ('issue-4-beta3-host-contract', '2026.8.1-beta.3', 'real-gateway-lifecycle-coordinator'); PRAGMA busy_timeout = ${busyTimeoutMs}; BEGIN EXCLUSIVE;`);";
+
+export const BETA3_LIFECYCLE_SOURCE_PROVENANCE = Object.freeze([
+  Object.freeze({
+    relativePath: "dist/state-database-coordinator-acRo2YYG.js",
+    byteLength: 7153,
+    sha256: "6544cdfbe9a4132bed0c9f1208f47c6c44980fff0497ccdf40ccffb4e463feb7",
+    patches: Object.freeze(["runtime"])
+  }),
+  Object.freeze({
+    relativePath: "dist/node-sqlite-D_vpPtoT.js",
+    byteLength: 15515,
+    sha256: "af08509545429d42d7c86711f0124efa8eba15746f7f82950840c7ea662de740",
+    patches: Object.freeze(["proof"])
+  }),
+  Object.freeze({
+    relativePath: "dist/worker/worker.mjs",
+    byteLength: 69281338,
+    sha256: "f3ffe6338846c441bc6e050c77ccb4be26d67514b763a2dfb2ad77e0b8201696",
+    patches: Object.freeze(["runtime", "proof"])
+  })
+]);
+
+function sha256(bytes) {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+function sameFileIdentity(left, right) {
+  return left.dev === right.dev && left.ino === right.ino;
+}
+
+function assertRealDirectoryWithin(parent, candidate, label) {
+  assertPathWithin(parent, candidate, label);
+  const candidateMetadata = lstatSync(candidate);
+  assert.equal(candidateMetadata.isSymbolicLink(), false, `${label} must not be a symbolic link.`);
+  assert.equal(candidateMetadata.isDirectory(), true, `${label} must be a real directory.`);
+  const realParent = realpathSync(parent);
+  const realCandidate = realpathSync(candidate);
+  assertPathWithin(realParent, realCandidate, `${label} real path`);
+  return realCandidate;
+}
+
+function assertRegularRealFileWithin(parent, candidate, label, expectedIdentity) {
+  assertPathWithin(parent, candidate, label);
+  const linkMetadata = lstatSync(candidate);
+  assert.equal(linkMetadata.isSymbolicLink(), false, `${label} must not be a symbolic link.`);
+  assert.equal(linkMetadata.isFile(), true, `${label} must be a regular file.`);
+  const realParent = realpathSync(parent);
+  const realCandidate = realpathSync(candidate);
+  assertPathWithin(realParent, realCandidate, `${label} real path`);
+  const metadata = statSync(realCandidate);
+  assert.equal(metadata.isFile(), true, `${label} real path must be a regular file.`);
+  assert.equal(sameFileIdentity(linkMetadata, metadata), true, `${label} identity changed during validation.`);
+  if (expectedIdentity) {
+    assert.equal(sameFileIdentity(metadata, expectedIdentity), true, `${label} identity changed after the source contract was validated.`);
+  }
+  return { realPath: realCandidate, metadata };
+}
+
+function readVerifiedFile(parent, candidate, label, expectedIdentity) {
+  const verified = assertRegularRealFileWithin(parent, candidate, label, expectedIdentity);
+  const descriptor = openSync(verified.realPath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  try {
+    const openedMetadata = fstatSync(descriptor);
+    assert.equal(openedMetadata.isFile(), true, `${label} opened identity must be a regular file.`);
+    assert.equal(sameFileIdentity(openedMetadata, verified.metadata), true, `${label} identity changed before read.`);
+    const bytes = readFileSync(descriptor);
+    const afterRead = assertRegularRealFileWithin(parent, candidate, label, openedMetadata);
+    assert.equal(sameFileIdentity(afterRead.metadata, openedMetadata), true, `${label} identity changed during read.`);
+    return { bytes, identity: openedMetadata, realPath: verified.realPath };
+  } finally {
+    closeSync(descriptor);
+  }
+}
+
+function writeVerifiedFile(parent, candidate, bytes, label, expectedIdentity) {
+  const verified = assertRegularRealFileWithin(parent, candidate, label, expectedIdentity);
+  const descriptor = openSync(verified.realPath, constants.O_WRONLY | (constants.O_NOFOLLOW ?? 0));
+  try {
+    const openedMetadata = fstatSync(descriptor);
+    assert.equal(openedMetadata.isFile(), true, `${label} opened identity must be a regular file.`);
+    assert.equal(sameFileIdentity(openedMetadata, verified.metadata), true, `${label} identity changed before write.`);
+    ftruncateSync(descriptor, 0);
+    writeFileSync(descriptor, bytes);
+    fsyncSync(descriptor);
+  } finally {
+    closeSync(descriptor);
+  }
+  const written = readVerifiedFile(parent, candidate, label, expectedIdentity);
+  assert.equal(written.bytes.equals(bytes), true, `${label} bytes did not match the requested write.`);
+}
+
+function decodeExactUtf8(bytes, label) {
+  let source;
+  try {
+    source = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch (error) {
+    throw new Error(`${label} is not valid UTF-8.`, { cause: error });
+  }
+  assert.equal(Buffer.from(source, "utf8").equals(bytes), true, `${label} did not round-trip as exact UTF-8 bytes.`);
+  return source;
+}
+
+function replaceExactlyOnce(source, needle, replacement, label) {
+  const replacementCount = source.split(needle).length - 1;
+  assert.equal(replacementCount, 1, `${label} source contract drifted.`);
+  return source.replace(needle, replacement);
+}
+
+export function isolateBeta3LifecycleRuntime({
+  workspace,
+  hostRoot,
+  lifecycleRuntime,
+  provenance = BETA3_LIFECYCLE_SOURCE_PROVENANCE
+}) {
   assertPathWithin(workspace, hostRoot, "Gateway host root");
   assertPathWithin(workspace, lifecycleRuntime, "Gateway lifecycle runtime");
-  const installedHostRoot = resolve(hostRoot);
-  const runtimeRoot = resolve(lifecycleRuntime);
+  const installedHostRoot = assertRealDirectoryWithin(workspace, hostRoot, "Gateway host root");
+  const runtimeRoot = assertRealDirectoryWithin(workspace, lifecycleRuntime, "Gateway lifecycle runtime");
   const distRoot = resolve(installedHostRoot, "dist");
-  assertPathWithin(installedHostRoot, distRoot, "Gateway host dist root");
-  const coordinatorModules = readdirSync(distRoot)
-    .filter((name) => /^state-database-coordinator-[A-Za-z0-9_-]+\.js$/u.test(name));
-  assert.equal(coordinatorModules.length, 1, "Exact beta.3 coordinator module inventory drifted.");
-  const targets = [
-    resolve(distRoot, coordinatorModules[0]),
-    resolve(distRoot, "worker", "worker.mjs")
-  ];
+  assertRealDirectoryWithin(installedHostRoot, distRoot, "Gateway host dist root");
+  assert.deepEqual(
+    readdirSync(distRoot).filter((name) => /^state-database-coordinator-[A-Za-z0-9_-]+\.js$/u.test(name)),
+    [basename(provenance.find((entry) => entry.patches.includes("runtime") && entry.relativePath.includes("state-database-coordinator-"))?.relativePath ?? "")],
+    "Exact beta.3 coordinator module inventory drifted."
+  );
   const replacement = `return ${JSON.stringify(runtimeRoot)};`;
-  const originals = targets.map((target) => {
-    assertPathWithin(installedHostRoot, target, "Gateway lifecycle patch target");
-    const source = readFileSync(target, "utf8");
-    const replacementCount = source.split(BETA3_LIFECYCLE_RUNTIME_SOURCE).length - 1;
-    assert.equal(replacementCount, 1, `Exact beta.3 lifecycle runtime source drifted in ${basename(target)}.`);
-    return { target, source, patched: source.replace(BETA3_LIFECYCLE_RUNTIME_SOURCE, replacement) };
+  const originals = provenance.map((expected) => {
+    const target = resolve(installedHostRoot, expected.relativePath);
+    const label = `Exact beta.3 lifecycle patch target ${basename(target)}`;
+    const original = readVerifiedFile(installedHostRoot, target, label);
+    assert.equal(original.bytes.byteLength, expected.byteLength, `${label} byte length drifted.`);
+    assert.equal(sha256(original.bytes), expected.sha256, `${label} SHA-256 provenance drifted.`);
+    let patched = decodeExactUtf8(original.bytes, label);
+    let replacementCount = 0;
+    if (expected.patches.includes("runtime")) {
+      patched = replaceExactlyOnce(patched, BETA3_LIFECYCLE_RUNTIME_SOURCE, replacement, `${label} runtime`);
+      replacementCount += 1;
+    }
+    if (expected.patches.includes("proof")) {
+      patched = replaceExactlyOnce(
+        patched,
+        BETA3_COORDINATOR_ACQUIRE_SOURCE,
+        BETA3_COORDINATOR_ACQUIRE_REPLACEMENT,
+        `${label} coordinator proof`
+      );
+      replacementCount += 1;
+    }
+    return {
+      target,
+      source: original.bytes,
+      identity: original.identity,
+      patched: Buffer.from(patched, "utf8"),
+      replacementCount,
+      sha256: expected.sha256
+    };
   });
 
   const written = [];
   try {
     for (const entry of originals) {
       written.push(entry);
-      writeFileSync(entry.target, entry.patched);
+      writeVerifiedFile(installedHostRoot, entry.target, entry.patched, "Gateway lifecycle patch write", entry.identity);
     }
   } catch (error) {
-    for (const entry of written) writeFileSync(entry.target, entry.source);
+    const restoreErrors = [];
+    for (const entry of written) {
+      try {
+        writeVerifiedFile(installedHostRoot, entry.target, entry.source, "Gateway lifecycle rollback", entry.identity);
+      } catch (restoreError) {
+        restoreErrors.push(restoreError);
+      }
+    }
+    if (restoreErrors.length > 0) throw new AggregateError([error, ...restoreErrors], "Lifecycle patching and rollback both failed.", { cause: error });
     throw error;
   }
 
@@ -163,42 +329,115 @@ export function isolateBeta3LifecycleRuntime({ workspace, hostRoot, lifecycleRun
     records: originals.map((entry) => ({
       kind: "host-runtime-patch",
       modulePath: entry.target,
-      replacementCount: 1,
-      runtimeRoot
+      replacementCount: entry.replacementCount,
+      runtimeRoot,
+      sourceSha256: entry.sha256
     })),
     restore() {
       if (restored) return;
+      const restoreErrors = [];
       for (const entry of originals) {
-        writeFileSync(entry.target, entry.source);
-        assert.equal(readFileSync(entry.target, "utf8"), entry.source, `Failed to restore ${basename(entry.target)}.`);
+        try {
+          writeVerifiedFile(installedHostRoot, entry.target, entry.source, `Gateway lifecycle restore ${basename(entry.target)}`, entry.identity);
+          const restoredSource = readVerifiedFile(installedHostRoot, entry.target, `Gateway lifecycle restored source ${basename(entry.target)}`, entry.identity);
+          assert.equal(restoredSource.bytes.equals(entry.source), true, `Failed to restore exact bytes for ${basename(entry.target)}.`);
+        } catch (error) {
+          restoreErrors.push(error);
+        }
       }
+      if (restoreErrors.length > 0) throw new AggregateError(restoreErrors, "Failed to restore every beta.3 lifecycle patch target.");
       restored = true;
     }
   };
 }
 
-export function assertGatewayIsolationAudit(records, { workspace, hostRoot, lifecycleRuntime }) {
-  assert.equal(records.length, 2, "Gateway lifecycle isolation did not patch both exact beta.3 runtimes.");
+export function assertGatewayIsolationAudit(records, {
+  workspace,
+  hostRoot,
+  lifecycleRuntime,
+  provenance = BETA3_LIFECYCLE_SOURCE_PROVENANCE
+}) {
+  assert.equal(records.length, provenance.length, "Gateway lifecycle isolation did not patch every exact beta.3 target.");
   for (const record of records) {
     assert.equal(record.kind, "host-runtime-patch", "Gateway lifecycle audit contains an unexpected event.");
-    assert.equal(record.replacementCount, 1, "Gateway lifecycle runtime patch count drifted.");
     assert.equal(resolve(record.runtimeRoot), resolve(lifecycleRuntime), "Gateway lifecycle runtime escaped isolation.");
     assertPathWithin(workspace, record.runtimeRoot, "Gateway lifecycle runtime");
     assertPathWithin(hostRoot, record.modulePath, "Gateway lifecycle patched module");
+    const sourceContract = provenance.find((entry) => resolve(hostRoot, entry.relativePath) === resolve(record.modulePath));
+    assert.ok(sourceContract, "Gateway lifecycle audit contains an unpinned patch target.");
+    assert.equal(record.replacementCount, sourceContract.patches.length, "Gateway lifecycle patch count drifted.");
+    assert.equal(record.sourceSha256, sourceContract.sha256, "Gateway lifecycle source provenance drifted in the audit.");
   }
   assert.equal(records.some((record) => basename(record.modulePath) === "worker.mjs"), true);
   assert.equal(
     records.some((record) => /^state-database-coordinator-[A-Za-z0-9_-]+\.js$/u.test(basename(record.modulePath))),
     true
   );
+  assert.equal(records.some((record) => basename(record.modulePath).startsWith("node-sqlite-")), true);
 }
 
-export function assertGatewayLifecycleArtifacts(relativeFiles) {
-  assert.equal(
-    relativeFiles.some((path) => /^openclaw-state-locks(?:-\d+)?[\\/]gateway-lifecycle\..+\.lock\.sqlite$/u.test(path)),
-    true,
-    "Isolated Gateway did not create its lifecycle coordinator inside the disposable runtime."
-  );
+function listLifecycleFiles(root, directory = root) {
+  const files = [];
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const candidate = resolve(directory, entry.name);
+    const metadata = lstatSync(candidate);
+    assert.equal(metadata.isSymbolicLink(), false, "Lifecycle runtime must not contain symbolic links.");
+    const realCandidate = realpathSync(candidate);
+    assertPathWithin(realpathSync(root), realCandidate, "Lifecycle artifact real path");
+    if (metadata.isDirectory()) files.push(...listLifecycleFiles(root, realCandidate));
+    else {
+      assert.equal(metadata.isFile(), true, "Lifecycle runtime must contain only regular files and directories.");
+      files.push(realCandidate);
+    }
+  }
+  return files;
+}
+
+export function assertGatewayLifecycleArtifacts({ workspace, lifecycleRuntime }) {
+  const runtimeRoot = assertRealDirectoryWithin(workspace, lifecycleRuntime, "Gateway lifecycle runtime");
+  const candidates = listLifecycleFiles(runtimeRoot).filter((path) => {
+    const relativePath = relative(runtimeRoot, path).split(sep).join("/");
+    return /^openclaw-state-locks(?:-\d+)?\/gateway-lifecycle\.[A-Za-z0-9]+\.lock\.sqlite$/u.test(relativePath);
+  });
+  assert.equal(candidates.length, 1, "Isolated Gateway must create exactly one lifecycle coordinator inside the disposable runtime.");
+  const candidate = candidates[0];
+  const label = "Isolated Gateway lifecycle coordinator";
+  const file = readVerifiedFile(runtimeRoot, candidate, label);
+  assert.equal(file.bytes.byteLength > 0, true, `${label} must be non-empty.`);
+  assert.equal(file.bytes.subarray(0, 16).equals(Buffer.from("SQLite format 3\0", "binary")), true, `${label} must have a SQLite header.`);
+
+  const database = new DatabaseSync(":memory:");
+  try {
+    database.deserialize(file.bytes);
+    assert.deepEqual({ ...database.prepare("PRAGMA integrity_check").get() }, { integrity_check: "ok" }, `${label} failed SQLite integrity_check.`);
+    const pageCount = database.prepare("PRAGMA page_count").get()?.page_count;
+    assert.equal(typeof pageCount === "number" && pageCount > 0, true, `${label} must contain SQLite pages.`);
+    const schema = { ...database.prepare("SELECT type, name FROM sqlite_schema WHERE name = ?").get(BETA3_COORDINATOR_PROOF_TABLE) };
+    assert.deepEqual(schema, { type: "table", name: BETA3_COORDINATOR_PROOF_TABLE }, `${label} is missing the exact host-contract proof table.`);
+    assert.deepEqual(
+      database.prepare(`PRAGMA table_info(${BETA3_COORDINATOR_PROOF_TABLE})`).all().map(({ name, type, notnull, pk }) => ({ name, type, notnull, pk })),
+      [
+        { name: "contract", type: "TEXT", notnull: 1, pk: 1 },
+        { name: "host_version", type: "TEXT", notnull: 1, pk: 0 },
+        { name: "purpose", type: "TEXT", notnull: 1, pk: 0 }
+      ],
+      `${label} proof schema drifted.`
+    );
+    assert.deepEqual(
+      database.prepare(`SELECT contract, host_version, purpose FROM ${BETA3_COORDINATOR_PROOF_TABLE}`).all().map((row) => ({ ...row })),
+      [{
+        contract: BETA3_COORDINATOR_PROOF_CONTRACT,
+        host_version: BETA3_HOST_VERSION,
+        purpose: BETA3_COORDINATOR_PROOF_PURPOSE
+      }],
+      `${label} proof row drifted.`
+    );
+  } finally {
+    database.close();
+  }
+  const afterValidation = assertRegularRealFileWithin(runtimeRoot, candidate, label, file.identity);
+  assert.equal(afterValidation.metadata.size > 0, true, `${label} became empty during validation.`);
+  return candidate;
 }
 
 export function createIsolatedEnvironment({ workspace, baseEnvironment = process.env, materializeSecrets = false }) {

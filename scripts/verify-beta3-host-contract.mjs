@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -28,19 +28,17 @@ import {
 import { evaluateNpmViewVersionProbe } from "./lib/npm-registry-probe.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const workspace = mkdtempSync(join(tmpdir(), "openclaw-tts-router-beta3-host-"));
-const { environment: isolatedEnvironment, paths } = createIsolatedEnvironment({ workspace });
-const { environment: materializedEnvironment } = createIsolatedEnvironment({
-  workspace,
-  materializeSecrets: true
-});
-const consumer = join(workspace, "consumer");
-const artifacts = join(workspace, "artifacts");
+let workspace;
+let isolatedEnvironment;
+let materializedEnvironment;
+let paths;
+let consumer;
+let artifacts;
 
 function sanitizeOutput(value) {
   let sanitized = String(value ?? "");
   for (const sentinel of Object.values(SECRET_SENTINELS)) sanitized = sanitized.replaceAll(sentinel, "<synthetic-sentinel>");
-  sanitized = sanitized.replaceAll(workspace, "<isolated-smoke>");
+  if (workspace) sanitized = sanitized.replaceAll(workspace, "<isolated-smoke>");
   return sanitized.slice(-4000).trim();
 }
 
@@ -87,13 +85,6 @@ async function reserveLoopbackPort() {
         else resolvePort(port);
       });
     });
-  });
-}
-
-function listRelativeFiles(directory, prefix = "") {
-  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-    const relativePath = join(prefix, entry.name);
-    return entry.isDirectory() ? listRelativeFiles(join(directory, entry.name), relativePath) : [relativePath];
   });
 }
 
@@ -188,7 +179,7 @@ async function verifyGatewayMaterialization(cli, documentedConfig) {
     hostRoot,
     lifecycleRuntime: paths.lifecycleRuntime
   });
-  assertGatewayLifecycleArtifacts(listRelativeFiles(paths.lifecycleRuntime));
+  assertGatewayLifecycleArtifacts({ workspace, lifecycleRuntime: paths.lifecycleRuntime });
   const gatewayLog = readFileSync(paths.logFile, "utf8");
   if (!gatewayLog.includes("gateway ready")) throw new Error("Isolated beta.3 Gateway log did not record readiness.");
   for (const sentinel of Object.values(SECRET_SENTINELS)) {
@@ -294,7 +285,15 @@ async function verifyHostContract() {
 }
 
 try {
+  workspace = mkdtempSync(join(tmpdir(), "openclaw-tts-router-beta3-host-"));
+  ({ environment: isolatedEnvironment, paths } = createIsolatedEnvironment({ workspace }));
+  ({ environment: materializedEnvironment } = createIsolatedEnvironment({
+    workspace,
+    materializeSecrets: true
+  }));
+  consumer = join(workspace, "consumer");
+  artifacts = join(workspace, "artifacts");
   await verifyHostContract();
 } finally {
-  rmSync(workspace, { recursive: true, force: true });
+  if (workspace) rmSync(workspace, { recursive: true, force: true });
 }

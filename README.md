@@ -442,12 +442,16 @@ SecretRefs, starts a loopback-only Gateway with every state/config/cache/temp/lo
 path isolated and all update/catalog network work disabled, and checks runtime
 speech-provider plus enabled/disabled hook registration. It never synthesizes
 speech. Because beta.3 hard-codes its lifecycle coordinator under `/tmp`, the
-smoke fail-closed validates that exact installed-host source, temporarily routes
-both bundled coordinator implementations in the disposable host installation to
-its isolated runtime, requires the real Gateway coordinator artifact there, and
-restores the original bytes. The separate peer smoke remains pinned to exact
-`openclaw@2026.9.1-beta.1` with standard npm resolution. Registry-dependent
-smokes skip with a clear message only when the npm registry is unreachable.
+smoke fail-closed validates pinned names, sizes, and SHA-256 digests for the exact
+installed-host bundles, rejects realpath or file-identity escapes, and temporarily
+routes both coordinator implementations to its isolated runtime. The real Gateway
+also writes a synthetic proof row through its coordinator path; the smoke requires
+that contained regular file to be a non-empty, valid SQLite database with the exact
+proof schema and data, then restores every host bundle byte-for-byte. The separate
+peer smoke remains pinned to exact `openclaw@2026.9.1-beta.1` with standard npm
+resolution. Registry-dependent
+smokes skip with a clear message only when every reported diagnostic is a
+recognized transient registry-availability failure.
 Transcoding tests
 inject a fake `opusenc`, so `opus-tools` is not needed to run the suite; one
 integration test self-skips without it. CI installs `opus-tools` and runs the

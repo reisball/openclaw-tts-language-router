@@ -11,7 +11,8 @@ export async function runWithRegistryProbe({
   stderr = "",
   status = 1,
   signal,
-  provideNpm = true
+  provideNpm = true,
+  omitPath = false
 }) {
   const fixtureRoot = await mkdtemp(join(tmpdir(), "registry-probe-test-"));
   const executableDirectory = join(fixtureRoot, "bin");
@@ -32,15 +33,20 @@ export async function runWithRegistryProbe({
       await chmod(fakeNpm, 0o755);
     }
 
+    const childEnvironment = {
+      ...process.env,
+      PATH: executableDirectory,
+      TMPDIR: hostTemp,
+      TMP: hostTemp,
+      TEMP: hostTemp
+    };
+    if (omitPath) {
+      delete childEnvironment.PATH;
+      delete childEnvironment.Path;
+    }
     const result = spawnSync(process.execPath, [smokeScript], {
       cwd,
-      env: {
-        ...process.env,
-        PATH: executableDirectory,
-        TMPDIR: hostTemp,
-        TMP: hostTemp,
-        TEMP: hostTemp
-      },
+      env: childEnvironment,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
       timeout: 10_000
