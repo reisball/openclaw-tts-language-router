@@ -8,10 +8,12 @@ import {
   fsyncSync,
   ftruncateSync,
   lstatSync,
+  mkdtempSync,
   openSync,
   readFileSync,
   readdirSync,
   realpathSync,
+  rmSync,
   statSync,
   writeFileSync
 } from "node:fs";
@@ -411,37 +413,52 @@ export function assertGatewayLifecycleArtifacts({ workspace, lifecycleRuntime })
   assert.equal(file.bytes.byteLength > 0, true, `${label} must be non-empty.`);
   assert.equal(file.bytes.subarray(0, 16).equals(Buffer.from("SQLite format 3\0", "binary")), true, `${label} must have a SQLite header.`);
 
-  const database = new DatabaseSync(":memory:");
+  let validationRoot;
   try {
-    database.deserialize(file.bytes);
-    assert.deepEqual({ ...database.prepare("PRAGMA integrity_check").get() }, { integrity_check: "ok" }, `${label} failed SQLite integrity_check.`);
-    const pageCount = database.prepare("PRAGMA page_count").get()?.page_count;
-    assert.equal(typeof pageCount === "number" && pageCount > 0, true, `${label} must contain SQLite pages.`);
-    const schema = { ...database.prepare("SELECT type, name FROM sqlite_schema WHERE name = ?").get(BETA3_COORDINATOR_PROOF_TABLE) };
-    assert.deepEqual(schema, { type: "table", name: BETA3_COORDINATOR_PROOF_TABLE }, `${label} is missing the exact host-contract proof table.`);
-    assert.deepEqual(
-      database.prepare(`PRAGMA table_info(${BETA3_COORDINATOR_PROOF_TABLE})`).all().map(({ name, type, notnull, pk }) => ({ name, type, notnull, pk })),
-      [
-        { name: "contract", type: "TEXT", notnull: 1, pk: 1 },
-        { name: "host_version", type: "TEXT", notnull: 1, pk: 0 },
-        { name: "purpose", type: "TEXT", notnull: 1, pk: 0 }
-      ],
-      `${label} proof schema drifted.`
-    );
-    assert.deepEqual(
-      database.prepare(`SELECT contract, host_version, purpose FROM ${BETA3_COORDINATOR_PROOF_TABLE}`).all().map((row) => ({ ...row })),
-      [{
-        contract: BETA3_COORDINATOR_PROOF_CONTRACT,
-        host_version: BETA3_HOST_VERSION,
-        purpose: BETA3_COORDINATOR_PROOF_PURPOSE
-      }],
-      `${label} proof row drifted.`
-    );
+    validationRoot = mkdtempSync(resolve(workspace, "lifecycle-sqlite-validation-"));
+    const realValidationRoot = assertRealDirectoryWithin(workspace, validationRoot, "Lifecycle SQLite validation directory");
+    const validationPath = resolve(realValidationRoot, "gateway-lifecycle-proof.sqlite");
+    writeFileSync(validationPath, file.bytes, { flag: "wx", mode: 0o600 });
+    const validationCopy = readVerifiedFile(realValidationRoot, validationPath, "Lifecycle SQLite validation copy");
+    assert.equal(validationCopy.bytes.equals(file.bytes), true, "Lifecycle SQLite validation copy drifted from the verified artifact bytes.");
+
+    const database = new DatabaseSync(validationCopy.realPath, { readOnly: true });
+    try {
+      assert.deepEqual({ ...database.prepare("PRAGMA integrity_check").get() }, { integrity_check: "ok" }, `${label} failed SQLite integrity_check.`);
+      const pageCount = database.prepare("PRAGMA page_count").get()?.page_count;
+      assert.equal(typeof pageCount === "number" && pageCount > 0, true, `${label} must contain SQLite pages.`);
+      const schema = { ...database.prepare("SELECT type, name FROM sqlite_schema WHERE name = ?").get(BETA3_COORDINATOR_PROOF_TABLE) };
+      assert.deepEqual(schema, { type: "table", name: BETA3_COORDINATOR_PROOF_TABLE }, `${label} is missing the exact host-contract proof table.`);
+      assert.deepEqual(
+        database.prepare(`PRAGMA table_info(${BETA3_COORDINATOR_PROOF_TABLE})`).all().map(({ name, type, notnull, pk }) => ({ name, type, notnull, pk })),
+        [
+          { name: "contract", type: "TEXT", notnull: 1, pk: 1 },
+          { name: "host_version", type: "TEXT", notnull: 1, pk: 0 },
+          { name: "purpose", type: "TEXT", notnull: 1, pk: 0 }
+        ],
+        `${label} proof schema drifted.`
+      );
+      assert.deepEqual(
+        database.prepare(`SELECT contract, host_version, purpose FROM ${BETA3_COORDINATOR_PROOF_TABLE}`).all().map((row) => ({ ...row })),
+        [{
+          contract: BETA3_COORDINATOR_PROOF_CONTRACT,
+          host_version: BETA3_HOST_VERSION,
+          purpose: BETA3_COORDINATOR_PROOF_PURPOSE
+        }],
+        `${label} proof row drifted.`
+      );
+    } finally {
+      database.close();
+    }
+    assertRegularRealFileWithin(realValidationRoot, validationPath, "Lifecycle SQLite validated copy", validationCopy.identity);
   } finally {
-    database.close();
+    try {
+      const afterValidation = assertRegularRealFileWithin(runtimeRoot, candidate, label, file.identity);
+      assert.equal(afterValidation.metadata.size > 0, true, `${label} became empty during validation.`);
+    } finally {
+      if (validationRoot) rmSync(validationRoot, { recursive: true, force: true });
+    }
   }
-  const afterValidation = assertRegularRealFileWithin(runtimeRoot, candidate, label, file.identity);
-  assert.equal(afterValidation.metadata.size > 0, true, `${label} became empty during validation.`);
   return candidate;
 }
 

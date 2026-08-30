@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { Buffer } from "node:buffer";
 import { DatabaseSync } from "node:sqlite";
-import { link, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { link, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -185,10 +185,11 @@ describe("exact beta.3 Gateway lifecycle isolation", () => {
     });
   });
 
-  it("accepts only a contained, non-empty SQLite coordinator with the exact Gateway proof shape", async () => {
+  it("validates the exact Gateway proof from a contained SQLite file and cleans its portable validation copy", async () => {
     await withArtifactFixture(async ({ workspace, lifecycleRuntime, databasePath }) => {
       createValidLifecycleDatabase(databasePath);
       expect(() => assertGatewayLifecycleArtifacts({ workspace, lifecycleRuntime })).not.toThrow();
+      await expect(readdir(workspace)).resolves.toEqual(["lifecycle-runtime"]);
     });
   });
 
@@ -204,6 +205,7 @@ describe("exact beta.3 Gateway lifecycle isolation", () => {
     await withArtifactFixture(async (fixture) => {
       await prepare(fixture);
       expect(() => assertGatewayLifecycleArtifacts(fixture)).toThrow();
+      await expect(readdir(fixture.workspace)).resolves.toEqual(["lifecycle-runtime"]);
     });
   });
 
