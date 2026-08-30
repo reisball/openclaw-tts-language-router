@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -13,6 +13,8 @@ import {
   assertColdInspect,
   assertColdInventory,
   assertDocumentedConfig,
+  assertGatewayIsolationAudit,
+  assertGatewayLifecycleArtifacts,
   assertPackedManifest,
   assertResolvedSecretAudit,
   assertRuntimeInspect,
@@ -20,8 +22,10 @@ import {
   createIsolatedEnvironment,
   disabledInboundConfig,
   extractDocumentedConfig,
-  gatewaySafeConfig
+  gatewaySafeConfig,
+  isolateBeta3LifecycleRuntime
 } from "./lib/beta3-host-contract.mjs";
+import { evaluateNpmViewVersionProbe } from "./lib/npm-registry-probe.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const workspace = mkdtempSync(join(tmpdir(), "openclaw-tts-router-beta3-host-"));
@@ -69,43 +73,6 @@ function parseJson(raw, label) {
   }
 }
 
-const HARD_REGISTRY_FAILURE_PATTERNS = [
-  /\bE40[134]\b/u,
-  /\b(?:401 Unauthorized|403 Forbidden|404 Not Found)\b/iu,
-  /\b(?:ENEEDAUTH|EAUTH[A-Z_]*|EOTP|ERR_INVALID_AUTH)\b/u,
-  /\b(?:unable to authenticate|authentication (?:failed|required)|authorization (?:failed|required))\b/iu,
-  /\b(?:ETARGET|ENOVERSIONS)\b/u,
-  /\b(?:no matching version found|no match found for version|package or version not found)\b/iu,
-  /\b(?:ECONFIG|ERR_INVALID_ARG(?:_[A-Z]+)?|ERR_INVALID_URL)\b/u,
-  /\b(?:invalid|malformed|unknown|unsupported)\s+(?:npm\s+)?config(?:uration)?\b/iu
-];
-
-const TRANSIENT_REGISTRY_ERROR_CODES = new Set([
-  "EAI_AGAIN",
-  "ENOTFOUND",
-  "ECONNREFUSED",
-  "ECONNRESET",
-  "ETIMEDOUT",
-  "EHOSTUNREACH",
-  "ENETUNREACH",
-  "E500",
-  "E502",
-  "E503",
-  "E504"
-]);
-const TRANSIENT_REGISTRY_HTTP_PATTERN =
-  /\b(?:500 Internal Server Error|502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout)\b/iu;
-
-function isTransientRegistryFailure(output) {
-  if (HARD_REGISTRY_FAILURE_PATTERNS.some((pattern) => pattern.test(output))) return false;
-  const errorCodes = [...output.matchAll(/\bnpm (?:error|ERR!) code ([A-Z][A-Z0-9_]*)\b/giu)]
-    .map((match) => match[1].toUpperCase());
-  if (errorCodes.length > 0) {
-    return errorCodes.every((code) => TRANSIENT_REGISTRY_ERROR_CODES.has(code));
-  }
-  return TRANSIENT_REGISTRY_HTTP_PATTERN.test(output);
-}
-
 async function reserveLoopbackPort() {
   return await new Promise((resolvePort, reject) => {
     const server = createServer();
@@ -123,81 +90,105 @@ async function reserveLoopbackPort() {
   });
 }
 
+function listRelativeFiles(directory, prefix = "") {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const relativePath = join(prefix, entry.name);
+    return entry.isDirectory() ? listRelativeFiles(join(directory, entry.name), relativePath) : [relativePath];
+  });
+}
+
 async function verifyGatewayMaterialization(cli, documentedConfig) {
+  const hostRoot = dirname(cli);
   mkdirSync(dirname(paths.logFile), { recursive: true, mode: 0o700 });
   writeFileSync(paths.config, `${JSON.stringify(gatewaySafeConfig(documentedConfig, paths.logFile), null, 2)}\n`, { mode: 0o600 });
-  const port = await reserveLoopbackPort();
-  await new Promise((resolveReady, reject) => {
-    const child = spawn(process.execPath, [
-      cli,
-      "gateway",
-      "run",
-      "--allow-unconfigured",
-      "--bind",
-      "loopback",
-      "--auth",
-      "none",
-      "--port",
-      String(port),
-      "--ws-log",
-      "compact"
-    ], {
-      cwd: consumer,
-      env: materializedEnvironment,
-      stdio: ["ignore", "pipe", "pipe"]
-    });
-    let output = "";
-    let settled = false;
-    let ready = false;
-    let failure;
-    let forceKillTimeout;
-    const timeout = setTimeout(() => stop(new Error("Isolated beta.3 Gateway did not become ready within 30 seconds.")), 30_000);
-
-    function collect(chunk) {
-      output = `${output}${String(chunk)}`.slice(-64 * 1024);
-      if (!ready && output.includes("[gateway] ready")) {
-        ready = true;
-        stop();
-      }
-    }
-
-    function stop(error) {
-      failure ??= error;
-      child.kill("SIGTERM");
-      forceKillTimeout ??= setTimeout(() => child.kill("SIGKILL"), 5_000);
-    }
-
-    function finish(error) {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timeout);
-      if (forceKillTimeout) clearTimeout(forceKillTimeout);
-      if (error) reject(error);
-      else resolveReady();
-    }
-
-    child.stdout.on("data", collect);
-    child.stderr.on("data", collect);
-    child.once("error", (error) => {
-      stop(error);
-      finish(error);
-    });
-    child.once("exit", (code, signal) => {
-      if (failure) {
-        finish(failure);
-        return;
-      }
-      if (!ready) {
-        finish(new Error(`Isolated beta.3 Gateway exited before ready (code=${String(code)}, signal=${String(signal)}).\n${sanitizeOutput(output)}`));
-        return;
-      }
-      if (code !== 0 && signal !== "SIGTERM") {
-        finish(new Error(`Isolated beta.3 Gateway did not shut down cleanly (code=${String(code)}, signal=${String(signal)}).`));
-        return;
-      }
-      finish();
-    });
+  const isolation = isolateBeta3LifecycleRuntime({
+    workspace,
+    hostRoot,
+    lifecycleRuntime: paths.lifecycleRuntime
   });
+  try {
+    writeFileSync(paths.lifecycleAudit, `${JSON.stringify(isolation.records, null, 2)}\n`, { mode: 0o600 });
+    const port = await reserveLoopbackPort();
+    await new Promise((resolveReady, reject) => {
+      const child = spawn(process.execPath, [
+        cli,
+        "gateway",
+        "run",
+        "--allow-unconfigured",
+        "--bind",
+        "loopback",
+        "--auth",
+        "none",
+        "--port",
+        String(port),
+        "--ws-log",
+        "compact"
+      ], {
+        cwd: consumer,
+        env: materializedEnvironment,
+        stdio: ["ignore", "pipe", "pipe"]
+      });
+      let output = "";
+      let settled = false;
+      let ready = false;
+      let failure;
+      let forceKillTimeout;
+      const timeout = setTimeout(() => stop(new Error("Isolated beta.3 Gateway did not become ready within 30 seconds.")), 30_000);
+
+      function collect(chunk) {
+        output = `${output}${String(chunk)}`.slice(-64 * 1024);
+        if (!ready && output.includes("[gateway] ready")) {
+          ready = true;
+          stop();
+        }
+      }
+
+      function stop(error) {
+        failure ??= error;
+        child.kill("SIGTERM");
+        forceKillTimeout ??= setTimeout(() => child.kill("SIGKILL"), 5_000);
+      }
+
+      function finish(error) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        if (forceKillTimeout) clearTimeout(forceKillTimeout);
+        if (error) reject(error);
+        else resolveReady();
+      }
+
+      child.stdout.on("data", collect);
+      child.stderr.on("data", collect);
+      child.once("error", (error) => {
+        stop(error);
+        finish(error);
+      });
+      child.once("exit", (code, signal) => {
+        if (failure) {
+          finish(failure);
+          return;
+        }
+        if (!ready) {
+          finish(new Error(`Isolated beta.3 Gateway exited before ready (code=${String(code)}, signal=${String(signal)}).\n${sanitizeOutput(output)}`));
+          return;
+        }
+        if (code !== 0 && signal !== "SIGTERM") {
+          finish(new Error(`Isolated beta.3 Gateway did not shut down cleanly (code=${String(code)}, signal=${String(signal)}).`));
+          return;
+        }
+        finish();
+      });
+    });
+  } finally {
+    isolation.restore();
+  }
+  assertGatewayIsolationAudit(JSON.parse(readFileSync(paths.lifecycleAudit, "utf8")), {
+    workspace,
+    hostRoot,
+    lifecycleRuntime: paths.lifecycleRuntime
+  });
+  assertGatewayLifecycleArtifacts(listRelativeFiles(paths.lifecycleRuntime));
   const gatewayLog = readFileSync(paths.logFile, "utf8");
   if (!gatewayLog.includes("gateway ready")) throw new Error("Isolated beta.3 Gateway log did not record readiness.");
   for (const sentinel of Object.values(SECRET_SENTINELS)) {
@@ -215,7 +206,8 @@ async function verifyHostContract() {
     paths.data,
     paths.temp,
     paths.npmCache,
-    paths.npmPrefix
+    paths.npmPrefix,
+    paths.lifecycleRuntime
   ]) {
     mkdirSync(directory, { recursive: true, mode: 0o700 });
   }
@@ -229,27 +221,11 @@ async function verifyHostContract() {
     stdio: ["ignore", "pipe", "pipe"],
     timeout: 30_000
   });
-  if (registryProbe.error) {
-    throw new Error("npm registry probe could not be started or completed.", { cause: registryProbe.error });
+  const registry = evaluateNpmViewVersionProbe(registryProbe, { expectedVersion: BETA3_HOST_VERSION });
+  if (registry.skipped) {
+    console.log(`Skipped exact OpenClaw ${BETA3_HOST_VERSION} host-contract smoke: the npm registry is not reachable.`);
+    return;
   }
-  if (registryProbe.signal !== null || !Number.isInteger(registryProbe.status)) {
-    throw new Error(
-      `npm registry probe did not complete normally (status=${String(registryProbe.status)}, signal=${String(registryProbe.signal)}).`
-    );
-  }
-  if (registryProbe.status !== 0) {
-    const output = `${registryProbe.stdout}\n${registryProbe.stderr}`;
-    if (isTransientRegistryFailure(output)) {
-      console.log(`Skipped exact OpenClaw ${BETA3_HOST_VERSION} host-contract smoke: the npm registry is not reachable.`);
-      return;
-    }
-    const sanitized = sanitizeOutput(output);
-    throw new Error(
-      `npm registry probe failed with status ${String(registryProbe.status)} and was not a recognized transient registry failure.${sanitized ? `\n${sanitized}` : ""}`
-    );
-  }
-  const probedVersion = parseJson(registryProbe.stdout, "npm registry probe");
-  if (probedVersion !== BETA3_HOST_VERSION) throw new Error(`npm registry probe returned unexpected OpenClaw version: ${String(probedVersion)}`);
 
   const documentedConfig = extractDocumentedConfig(readFileSync(join(root, "README.md"), "utf8"));
   assertDocumentedConfig(documentedConfig);

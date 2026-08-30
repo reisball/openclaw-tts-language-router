@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { isAbsolute, relative, resolve } from "node:path";
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { basename, isAbsolute, relative, resolve } from "node:path";
 
 export const BETA3_HOST_VERSION = "2026.8.1-beta.3";
 export const PLUGIN_ID = "openclaw-tts-language-router";
@@ -120,6 +121,86 @@ export function gatewaySafeConfig(documentedConfig, logFile) {
   return config;
 }
 
+const BETA3_LIFECYCLE_RUNTIME_SOURCE =
+  'return process.platform === "win32" ? path.join(os.homedir(), "AppData", "Local", "OpenClaw", "locks") : "/tmp";';
+
+export function isolateBeta3LifecycleRuntime({ workspace, hostRoot, lifecycleRuntime }) {
+  assertPathWithin(workspace, hostRoot, "Gateway host root");
+  assertPathWithin(workspace, lifecycleRuntime, "Gateway lifecycle runtime");
+  const installedHostRoot = resolve(hostRoot);
+  const runtimeRoot = resolve(lifecycleRuntime);
+  const distRoot = resolve(installedHostRoot, "dist");
+  assertPathWithin(installedHostRoot, distRoot, "Gateway host dist root");
+  const coordinatorModules = readdirSync(distRoot)
+    .filter((name) => /^state-database-coordinator-[A-Za-z0-9_-]+\.js$/u.test(name));
+  assert.equal(coordinatorModules.length, 1, "Exact beta.3 coordinator module inventory drifted.");
+  const targets = [
+    resolve(distRoot, coordinatorModules[0]),
+    resolve(distRoot, "worker", "worker.mjs")
+  ];
+  const replacement = `return ${JSON.stringify(runtimeRoot)};`;
+  const originals = targets.map((target) => {
+    assertPathWithin(installedHostRoot, target, "Gateway lifecycle patch target");
+    const source = readFileSync(target, "utf8");
+    const replacementCount = source.split(BETA3_LIFECYCLE_RUNTIME_SOURCE).length - 1;
+    assert.equal(replacementCount, 1, `Exact beta.3 lifecycle runtime source drifted in ${basename(target)}.`);
+    return { target, source, patched: source.replace(BETA3_LIFECYCLE_RUNTIME_SOURCE, replacement) };
+  });
+
+  const written = [];
+  try {
+    for (const entry of originals) {
+      written.push(entry);
+      writeFileSync(entry.target, entry.patched);
+    }
+  } catch (error) {
+    for (const entry of written) writeFileSync(entry.target, entry.source);
+    throw error;
+  }
+
+  let restored = false;
+  return {
+    records: originals.map((entry) => ({
+      kind: "host-runtime-patch",
+      modulePath: entry.target,
+      replacementCount: 1,
+      runtimeRoot
+    })),
+    restore() {
+      if (restored) return;
+      for (const entry of originals) {
+        writeFileSync(entry.target, entry.source);
+        assert.equal(readFileSync(entry.target, "utf8"), entry.source, `Failed to restore ${basename(entry.target)}.`);
+      }
+      restored = true;
+    }
+  };
+}
+
+export function assertGatewayIsolationAudit(records, { workspace, hostRoot, lifecycleRuntime }) {
+  assert.equal(records.length, 2, "Gateway lifecycle isolation did not patch both exact beta.3 runtimes.");
+  for (const record of records) {
+    assert.equal(record.kind, "host-runtime-patch", "Gateway lifecycle audit contains an unexpected event.");
+    assert.equal(record.replacementCount, 1, "Gateway lifecycle runtime patch count drifted.");
+    assert.equal(resolve(record.runtimeRoot), resolve(lifecycleRuntime), "Gateway lifecycle runtime escaped isolation.");
+    assertPathWithin(workspace, record.runtimeRoot, "Gateway lifecycle runtime");
+    assertPathWithin(hostRoot, record.modulePath, "Gateway lifecycle patched module");
+  }
+  assert.equal(records.some((record) => basename(record.modulePath) === "worker.mjs"), true);
+  assert.equal(
+    records.some((record) => /^state-database-coordinator-[A-Za-z0-9_-]+\.js$/u.test(basename(record.modulePath))),
+    true
+  );
+}
+
+export function assertGatewayLifecycleArtifacts(relativeFiles) {
+  assert.equal(
+    relativeFiles.some((path) => /^openclaw-state-locks(?:-\d+)?[\\/]gateway-lifecycle\..+\.lock\.sqlite$/u.test(path)),
+    true,
+    "Isolated Gateway did not create its lifecycle coordinator inside the disposable runtime."
+  );
+}
+
 export function createIsolatedEnvironment({ workspace, baseEnvironment = process.env, materializeSecrets = false }) {
   const paths = {
     home: resolve(workspace, "home"),
@@ -132,7 +213,9 @@ export function createIsolatedEnvironment({ workspace, baseEnvironment = process
     npmPrefix: resolve(workspace, "npm-prefix"),
     npmUserConfig: resolve(workspace, "npm-user.conf"),
     npmGlobalConfig: resolve(workspace, "npm-global.conf"),
-    logFile: resolve(workspace, "logs", "openclaw-smoke.log")
+    logFile: resolve(workspace, "logs", "openclaw-smoke.log"),
+    lifecycleRuntime: resolve(workspace, "lifecycle-runtime"),
+    lifecycleAudit: resolve(workspace, "lifecycle-audit.json")
   };
   for (const [name, path] of Object.entries(paths)) {
     assertPathWithin(workspace, path, name);
@@ -143,6 +226,8 @@ export function createIsolatedEnvironment({ workspace, baseEnvironment = process
   const environment = {
     PATH: pathValue,
     HOME: paths.home,
+    USERPROFILE: paths.home,
+    LOCALAPPDATA: resolve(paths.home, "AppData", "Local"),
     USER: "openclaw-smoke",
     LOGNAME: "openclaw-smoke",
     LANG: "C.UTF-8",

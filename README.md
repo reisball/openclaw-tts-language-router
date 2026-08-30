@@ -441,7 +441,11 @@ example above, requires persisted cold discovery, resolves only two synthetic
 SecretRefs, starts a loopback-only Gateway with every state/config/cache/temp/log
 path isolated and all update/catalog network work disabled, and checks runtime
 speech-provider plus enabled/disabled hook registration. It never synthesizes
-speech. The separate peer smoke remains pinned to exact
+speech. Because beta.3 hard-codes its lifecycle coordinator under `/tmp`, the
+smoke fail-closed validates that exact installed-host source, temporarily routes
+both bundled coordinator implementations in the disposable host installation to
+its isolated runtime, requires the real Gateway coordinator artifact there, and
+restores the original bytes. The separate peer smoke remains pinned to exact
 `openclaw@2026.9.1-beta.1` with standard npm resolution. Registry-dependent
 smokes skip with a clear message only when the npm registry is unreachable.
 Transcoding tests

@@ -1,7 +1,9 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+import { evaluateNpmViewVersionProbe } from "./lib/npm-registry-probe.mjs";
 
 /**
  * Proves a fresh, normal consumer installation of the exact packed plugin
@@ -20,18 +22,20 @@ function run(command, args, cwd) {
   return execFileSync(command, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 }
 
-try {
-  const registryReachable = (() => {
-    try {
-      run("npm", ["view", `openclaw@${hostVersion}`, "version"], root);
-      return true;
-    } catch {
-      return false;
-    }
-  })();
-  if (!registryReachable) {
+function verifyPeerInstall() {
+  const registryProbe = spawnSync("npm", ["view", `openclaw@${hostVersion}`, "version", "--json"], {
+    cwd: root,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: 30_000
+  });
+  const registry = evaluateNpmViewVersionProbe(registryProbe, {
+    expectedVersion: hostVersion,
+    label: "peer-install npm registry probe"
+  });
+  if (registry.skipped) {
     console.log("Skipped packed peer-install verification: the npm registry is not reachable.");
-    process.exit(0);
+    return;
   }
 
   const packed = JSON.parse(run("npm", ["pack", "--json", "--pack-destination", workspace], root));
@@ -59,6 +63,10 @@ try {
   }
 
   console.log(`Installed ${filename} next to openclaw@${hostVersion} with standard npm peer resolution: no ERESOLVE.`);
+}
+
+try {
+  verifyPeerInstall();
 } finally {
   rmSync(workspace, { recursive: true, force: true });
 }
