@@ -34,29 +34,48 @@ const TRANSIENT_NETWORK_ERROR_CODES = new Set([
   "EHOSTUNREACH",
   "ENETUNREACH"
 ]);
-const TRANSIENT_REGISTRY_HTTP_PATTERN =
-  /\b(?:500 Internal Server Error|502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout)\b/iu;
-const TRANSIENT_REGISTRY_HTTP_DIAGNOSTIC_PATTERN =
-  /^(?:500 Internal Server Error|502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout)(?:\s+-\s+(?:GET|HEAD|POST)\s+https?:\/\/\S+)?$/iu;
 const NODE_NETWORK_ENDPOINT_SOURCE = String.raw`(?:\d{1,3}(?:\.\d{1,3}){3}|\[[0-9A-F:]+\]|[0-9A-F]*:[0-9A-F:]+):\d+`;
 const TRANSIENT_REGISTRY_OPERATION_DIAGNOSTIC_PATTERN = new RegExp(
   String.raw`^(?:connect (?:ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH)(?: ${NODE_NETWORK_ENDPOINT_SOURCE}(?: - Local \(${NODE_NETWORK_ENDPOINT_SOURCE}\))?)?|(?:read|write) (?:ECONNRESET|ETIMEDOUT)|getaddrinfo (?:EAI_AGAIN|ENOTFOUND) [A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?)$`,
   "iu"
 );
 const ERROR_CODE_PATTERN = /\bE[A-Z0-9][A-Z0-9_]*\b/gu;
-const NPM_ERROR_PREFIX_PATTERN = /^npm (?:error|ERR!)\s+/iu;
+const TRANSIENT_ROOT_OPERATIONS = new Map([
+  ["EAI_AGAIN", new Set(["getaddrinfo"])],
+  ["ENOTFOUND", new Set(["getaddrinfo"])],
+  ["ECONNREFUSED", new Set(["connect"])],
+  ["ECONNRESET", new Set(["connect", "read", "write"])],
+  ["ETIMEDOUT", new Set(["connect", "read", "write"])],
+  ["EHOSTUNREACH", new Set(["connect"])],
+  ["ENETUNREACH", new Set(["connect"])],
+  ["E500", new Set()],
+  ["E502", new Set()],
+  ["E503", new Set()],
+  ["E504", new Set()]
+]);
 
-function isJsonStructure(line) {
-  return ["{", "}", "[", "]", ",", "},", "],"].includes(line) || /^"error"\s*:\s*\{\s*,?$/u.test(line);
+function normalizeTransientCode(value) {
+  const code = value.toUpperCase();
+  return TRANSIENT_REGISTRY_ERROR_CODES.has(code) ? code : null;
+}
+
+function parseTransientOperation(value) {
+  if (!TRANSIENT_REGISTRY_OPERATION_DIAGNOSTIC_PATTERN.test(value)) return null;
+  const codeMatch = [...value.matchAll(ERROR_CODE_PATTERN)][0];
+  const root = codeMatch ? normalizeTransientCode(codeMatch[0]) : null;
+  const operation = /^(connect|read|write|getaddrinfo)\b/iu.exec(value)?.[1].toLowerCase();
+  return root && operation ? { root, operation } : null;
+}
+
+function parsePlainTransientEvidence(value) {
+  const http = /^(500 Internal Server Error|502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout)(?:\s+-\s+(?:GET|HEAD|POST)\s+https?:\/\/\S+)?$/iu.exec(value);
+  if (http) return { root: `E${http[1].slice(0, 3)}` };
+  const requestFailure = /^request to \S+ failed, reason:\s+(.+)$/iu.exec(value);
+  return parseTransientOperation(requestFailure?.[1] ?? value);
 }
 
 function isPlainTransientEvidence(value) {
-  const codes = [...value.matchAll(ERROR_CODE_PATTERN)].map((match) => match[0].toUpperCase());
-  if (codes.some((code) => !TRANSIENT_REGISTRY_ERROR_CODES.has(code))) return false;
-  if (TRANSIENT_REGISTRY_HTTP_DIAGNOSTIC_PATTERN.test(value)) return true;
-  const requestFailure = /^request to \S+ failed, reason:\s+(.+)$/iu.exec(value);
-  if (requestFailure) return TRANSIENT_REGISTRY_OPERATION_DIAGNOSTIC_PATTERN.test(requestFailure[1]);
-  return TRANSIENT_REGISTRY_OPERATION_DIAGNOSTIC_PATTERN.test(value);
+  return parsePlainTransientEvidence(value) !== null;
 }
 
 const NPM_PROXY_HELP = "If you are behind a proxy, please make sure that the 'proxy' config is set properly.  See: 'npm help config'";
@@ -149,33 +168,80 @@ function isCanonicalNpmFetchEnvelope(stdout, stderr) {
     trailing[0] === NPM_PROXY_HELP_LINES[0] && trailing[1] === NPM_PROXY_HELP_LINES[1] && logPattern.test(trailing[2]);
 }
 
-function isRecognizedTransientDiagnostic(line) {
-  const codes = [...line.matchAll(ERROR_CODE_PATTERN)].map((match) => match[0].toUpperCase());
-  if (codes.some((code) => !TRANSIENT_REGISTRY_ERROR_CODES.has(code))) return false;
-
-  const npmMatch = NPM_ERROR_PREFIX_PATTERN.exec(line);
-  if (npmMatch) {
-    const diagnostic = line.slice(npmMatch[0].length).trim();
-    if (/^(?:code|errno)\s+(?:EAI_AGAIN|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|E50[0234])$/iu.test(diagnostic)) return true;
-    if (/^syscall\s+(?:getaddrinfo|connect|read|write)$/iu.test(diagnostic)) return true;
-    if (/^A complete log of this run can be found in:\s+.+-debug-\d+\.log$/iu.test(diagnostic)) return true;
-    if (/^network (?:This is a problem related to network connectivity\.|In most cases you are behind a proxy or have bad network settings\.|If you are behind a proxy, please make sure that the 'proxy' config is set properly\.\s+See: 'npm help config')$/iu.test(diagnostic)) return true;
-    return isPlainTransientEvidence(diagnostic);
+function parseFallbackJsonDocument(stdout) {
+  if (stdout.trim().length === 0) return [];
+  let parsed;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return null;
   }
+  if (!hasExactKeys(parsed, ["error"]) || !hasExactKeys(parsed.error, ["code", "summary", "detail"])) return null;
+  const { code, summary, detail } = parsed.error;
+  if (typeof code !== "string" || typeof summary !== "string" || typeof detail !== "string") return null;
+  const root = normalizeTransientCode(code);
+  if (!root) return null;
 
-  if (isJsonStructure(line)) return true;
-  if (/^"code"\s*:\s*"(?:EAI_AGAIN|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|E50[0234])"\s*,?$/iu.test(line)) return true;
-  const jsonDiagnostic = /^"(?:summary|detail)"\s*:\s*("(?:[^"\\]|\\.)*")\s*,?$/iu.exec(line);
-  if (jsonDiagnostic) {
-    let value;
-    try {
-      value = JSON.parse(jsonDiagnostic[1]);
-    } catch {
-      return false;
+  const observations = [{ root }];
+  for (const diagnostic of [summary, detail].flatMap((value) => value.split("\n")).filter(Boolean)) {
+    const observation = parsePlainTransientEvidence(diagnostic);
+    if (!observation) return null;
+    observations.push(observation);
+  }
+  return observations.length > 1 ? observations : null;
+}
+
+function parseFallbackStderrDocument(stderr) {
+  const observations = [];
+  for (const rawLine of stderr.split(/\r?\n/u)) {
+    const line = rawLine.trim();
+    if (line.length === 0) continue;
+    const npmMatch = /^npm (?:error|ERR!)(?:\s+(.*))?$/iu.exec(line);
+    if (npmMatch && !npmMatch[1]) return null;
+    const diagnostic = npmMatch ? npmMatch[1].trim() : line;
+
+    const codeField = npmMatch ? /^(code|errno)\s+([A-Z0-9_]+)$/iu.exec(diagnostic) : null;
+    if (codeField) {
+      const root = normalizeTransientCode(codeField[2]);
+      if (!root) return null;
+      observations.push({ root });
+      continue;
     }
-    return value.split("\n").filter(Boolean).every(isPlainTransientEvidence);
+    const syscallField = npmMatch ? /^syscall\s+(getaddrinfo|connect|read|write)$/iu.exec(diagnostic) : null;
+    if (syscallField) {
+      observations.push({ syscall: syscallField[1].toLowerCase() });
+      continue;
+    }
+    if (npmMatch && (/^A complete log of this run can be found in:\s+.+-debug-\d+\.log$/iu.test(diagnostic) ||
+      /^network (?:This is a problem related to network connectivity\.|In most cases you are behind a proxy or have bad network settings\.|If you are behind a proxy, please make sure that the 'proxy' config is set properly\.\s+See: 'npm help config')$/iu.test(diagnostic))) {
+      observations.push({});
+      continue;
+    }
+    const observation = parsePlainTransientEvidence(diagnostic);
+    if (!observation) return null;
+    observations.push(observation);
   }
-  return isPlainTransientEvidence(line);
+  return observations;
+}
+
+function hasOneCompatibleTransientRoot(observations) {
+  const roots = new Set(observations.map(({ root }) => root).filter(Boolean));
+  if (roots.size !== 1) return false;
+  const [root] = roots;
+  const compatibleOperations = TRANSIENT_ROOT_OPERATIONS.get(root);
+  const operations = new Set(observations.map(({ operation }) => operation).filter(Boolean));
+  const syscalls = new Set(observations.map(({ syscall }) => syscall).filter(Boolean));
+  if (operations.size > 1 || syscalls.size > 1) return false;
+  if (![...operations, ...syscalls].every((operation) => compatibleOperations.has(operation))) return false;
+  return operations.size === 0 || syscalls.size === 0 || [...operations][0] === [...syscalls][0];
+}
+
+function isFallbackTransientDocument(stdout, stderr) {
+  const jsonObservations = parseFallbackJsonDocument(stdout);
+  const stderrObservations = parseFallbackStderrDocument(stderr);
+  if (!jsonObservations || !stderrObservations) return false;
+  const observations = [...jsonObservations, ...stderrObservations];
+  return observations.length > 0 && hasOneCompatibleTransientRoot(observations);
 }
 
 function isTransientRegistryFailure(stdout, stderr) {
@@ -184,10 +250,7 @@ function isTransientRegistryFailure(stdout, stderr) {
   const allCodes = [...output.matchAll(ERROR_CODE_PATTERN)].map((match) => match[0].toUpperCase());
   if (allCodes.some((code) => !TRANSIENT_REGISTRY_ERROR_CODES.has(code))) return false;
   if (isCanonicalNpmFetchEnvelope(stdout, stderr)) return true;
-
-  const lines = output.split(/\r?\n/u).map((line) => line.trim()).filter(Boolean);
-  if (lines.length === 0 || !lines.every(isRecognizedTransientDiagnostic)) return false;
-  return allCodes.length > 0 || TRANSIENT_REGISTRY_HTTP_PATTERN.test(output);
+  return isFallbackTransientDocument(stdout, stderr);
 }
 
 export function evaluateNpmViewVersionProbe(result, { expectedVersion, label = "npm registry probe" }) {

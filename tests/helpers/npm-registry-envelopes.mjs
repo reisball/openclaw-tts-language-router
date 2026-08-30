@@ -57,6 +57,44 @@ export const CANONICAL_NPM_REGISTRY_ENVELOPES = Object.freeze([
   })
 ]);
 
+export const MALFORMED_OR_CONFLICTING_REGISTRY_DOCUMENTS = Object.freeze([
+  {
+    label: "an incomplete JSON error object",
+    stdout: `${JSON.stringify({ error: { code: "ETIMEDOUT" } }, null, 2)}\n`,
+    stderr: ""
+  },
+  {
+    label: "truncated JSON with a transient code",
+    stdout: '{\n  "error": {\n    "code": "ETIMEDOUT"',
+    stderr: ""
+  },
+  {
+    label: "a transient HTTP code with stray JSON punctuation",
+    stdout: "",
+    stderr: "npm error code E503\n[\n]"
+  },
+  {
+    label: "conflicting timeout and reset roots",
+    stdout: "",
+    stderr: "npm error code ETIMEDOUT\nnpm error errno ECONNRESET\nnpm error connect ECONNRESET"
+  },
+  {
+    label: "conflicting HTTP 503 and 504 roots",
+    stdout: "",
+    stderr: "npm error code E503\n504 Gateway Timeout"
+  },
+  {
+    label: "conflicting syscall and reason operations",
+    stdout: "",
+    stderr: "npm error code ETIMEDOUT\nnpm error syscall read\nnpm error connect ETIMEDOUT"
+  },
+  {
+    label: "an HTTP root with an incompatible network syscall",
+    stdout: "",
+    stderr: "npm error code E503\nnpm error syscall connect"
+  }
+]);
+
 export function hardNpmEnvelopeMutations(fixture) {
   return [
     {

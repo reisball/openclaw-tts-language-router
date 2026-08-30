@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
 import { runWithRegistryProbe } from "./helpers/registry-probe-subprocess.mjs";
 import {
   CANONICAL_NPM_REGISTRY_ENVELOPES,
-  hardNpmEnvelopeMutations
+  hardNpmEnvelopeMutations,
+  MALFORMED_OR_CONFLICTING_REGISTRY_DOCUMENTS
 } from "./helpers/npm-registry-envelopes.mjs";
 
 const root = process.cwd();
@@ -25,6 +26,16 @@ describe("exact beta.3 registry probe subprocess", () => {
   });
 
   it.each(hardEnvelopeCases)("rejects $label without laundering its root cause", async ({ stdout, stderr }) => {
+    const { result, remainingHostTrees } = await runBeta3Probe({ stdout, stderr });
+
+    expect(result.error).toBeUndefined();
+    expect(result.status).not.toBe(0);
+    expect(result.stdout).not.toContain("Skipped exact OpenClaw");
+    expect(result.stderr).toContain("was not a recognized transient registry failure");
+    expect(remainingHostTrees).toEqual([]);
+  });
+
+  it.each(MALFORMED_OR_CONFLICTING_REGISTRY_DOCUMENTS)("rejects $label and cleans up", async ({ stdout, stderr }) => {
     const { result, remainingHostTrees } = await runBeta3Probe({ stdout, stderr });
 
     expect(result.error).toBeUndefined();
