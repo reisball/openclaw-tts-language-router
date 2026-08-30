@@ -29,6 +29,8 @@ const TRANSIENT_REGISTRY_HTTP_PATTERN =
   /\b(?:500 Internal Server Error|502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout)\b/iu;
 const TRANSIENT_REGISTRY_HTTP_DIAGNOSTIC_PATTERN =
   /^(?:500 Internal Server Error|502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout)(?:\s+-\s+(?:GET|HEAD|POST)\s+https?:\/\/\S+)?$/iu;
+const TRANSIENT_REGISTRY_OPERATION_DIAGNOSTIC_PATTERN =
+  /^(?:connect (?:ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH)(?: (?:\d{1,3}(?:\.\d{1,3}){3}|\[[0-9A-F:]+\]):\d+)?|(?:read|write) (?:ECONNRESET|ETIMEDOUT)|getaddrinfo (?:EAI_AGAIN|ENOTFOUND) [A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?)$/iu;
 const ERROR_CODE_PATTERN = /\bE[A-Z][A-Z0-9_]*\b/gu;
 const NPM_ERROR_PREFIX_PATTERN = /^npm (?:error|ERR!)\s+/iu;
 
@@ -41,11 +43,8 @@ function isPlainTransientEvidence(value) {
   if (codes.some((code) => !TRANSIENT_REGISTRY_ERROR_CODES.has(code))) return false;
   if (TRANSIENT_REGISTRY_HTTP_DIAGNOSTIC_PATTERN.test(value)) return true;
   const requestFailure = /^request to \S+ failed, reason:\s+(.+)$/iu.exec(value);
-  if (requestFailure) {
-    const reasonCodes = [...requestFailure[1].matchAll(ERROR_CODE_PATTERN)].map((match) => match[0].toUpperCase());
-    return reasonCodes.length > 0 && reasonCodes.every((code) => TRANSIENT_REGISTRY_ERROR_CODES.has(code));
-  }
-  return /^(?:connect|read|write|getaddrinfo)\b.+$/iu.test(value) && codes.length > 0;
+  if (requestFailure) return TRANSIENT_REGISTRY_OPERATION_DIAGNOSTIC_PATTERN.test(requestFailure[1]);
+  return TRANSIENT_REGISTRY_OPERATION_DIAGNOSTIC_PATTERN.test(value);
 }
 
 function isRecognizedTransientDiagnostic(line) {
@@ -57,7 +56,7 @@ function isRecognizedTransientDiagnostic(line) {
     const diagnostic = line.slice(npmMatch[0].length).trim();
     if (/^(?:code|errno)\s+(?:EAI_AGAIN|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|E50[0234])$/iu.test(diagnostic)) return true;
     if (/^syscall\s+(?:getaddrinfo|connect|read|write)$/iu.test(diagnostic)) return true;
-    if (/^A complete log of this run can be found in:\s+.+$/iu.test(diagnostic)) return true;
+    if (/^A complete log of this run can be found in:\s+.+-debug-\d+\.log$/iu.test(diagnostic)) return true;
     if (/^network (?:This is a problem related to network connectivity\.|In most cases you are behind a proxy or have bad network settings\.|If you are behind a proxy, please make sure that the 'proxy' config is set properly\.\s+See: 'npm help config')$/iu.test(diagnostic)) return true;
     return isPlainTransientEvidence(diagnostic);
   }

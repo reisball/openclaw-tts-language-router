@@ -12,6 +12,8 @@ describe("exact latest-peer registry probe subprocess", () => {
   it.each([
     ["transient DNS failure", "npm error code EAI_AGAIN\nnpm error request to https://registry.npmjs.org/openclaw failed, reason: getaddrinfo EAI_AGAIN registry.npmjs.org"],
     ["transient connection failure", "npm error code ECONNREFUSED\nnpm error connect ECONNREFUSED"],
+    ["transient endpoint timeout", "npm error code ETIMEDOUT\nnpm error request to https://registry.npmjs.org/openclaw failed, reason: connect ETIMEDOUT 203.0.113.10:443"],
+    ["transient socket read failure", "npm error code ECONNRESET\nnpm error read ECONNRESET"],
     ["transient registry availability failure", "npm error code E503\n503 Service Unavailable"],
     ["transient registry HTTP availability failure", "503 Service Unavailable"]
   ])("accepts a %s, reports the skip, and removes the temporary peer tree", async (_label, stderr) => {
@@ -31,6 +33,39 @@ describe("exact latest-peer registry probe subprocess", () => {
     ["an HTTP 503 with an unparsed suffix", "npm error 503 Service Unavailable with unexpected certificate state"]
   ])("rejects %s, preserves cleanup, and cannot report a skip", async (_label, stderr) => {
     const { result, remainingHostTrees } = await runPeerProbe({ stderr });
+
+    expect(result.error).toBeUndefined();
+    expect(result.status).not.toBe(0);
+    expect(result.stdout).not.toContain("Skipped packed peer-install verification");
+    expect(result.stderr).toContain("was not a recognized transient registry failure");
+    expect(remainingHostTrees).toEqual([]);
+  });
+
+  it.each([
+    ["inline authorization text", "npm error code ETIMEDOUT\nnpm error connect ETIMEDOUT auth=required"],
+    ["inline npm configuration text", "npm error code EAI_AGAIN\nnpm error request to https://registry.npmjs.org/openclaw failed, reason: getaddrinfo EAI_AGAIN registry.npmjs.org cafile=/isolated/ca.pem"],
+    ["inline certificate text", "npm error code ETIMEDOUT\nnpm error request to https://registry.npmjs.org/openclaw failed, reason: connect ETIMEDOUT registry.npmjs.org:443 certificate=revoked"],
+    ["an unknown operation suffix", "npm error code ETIMEDOUT\nnpm error connect ETIMEDOUT unexpected-suffix"],
+    ["a code-less operation", "npm error connect registry.npmjs.org:443"]
+  ])("rejects a transient prefix followed by %s and cleans up", async (_label, stderr) => {
+    const { result, remainingHostTrees } = await runPeerProbe({ stderr });
+
+    expect(result.error).toBeUndefined();
+    expect(result.status).not.toBe(0);
+    expect(result.stdout).not.toContain("Skipped packed peer-install verification");
+    expect(result.stderr).toContain("was not a recognized transient registry failure");
+    expect(remainingHostTrees).toEqual([]);
+  });
+
+  it("rejects unparsed mixed text inside a JSON registry diagnostic and cleans up", async () => {
+    const stdout = `${JSON.stringify({
+      error: {
+        code: "ETIMEDOUT",
+        summary: "connect ETIMEDOUT certificate=untrusted",
+        detail: ""
+      }
+    }, null, 2)}\n`;
+    const { result, remainingHostTrees } = await runPeerProbe({ stdout, stderr: "npm error code ETIMEDOUT" });
 
     expect(result.error).toBeUndefined();
     expect(result.status).not.toBe(0);

@@ -178,6 +178,11 @@ function sameFileIdentity(left, right) {
   return left.dev === right.dev && left.ino === right.ino;
 }
 
+function assertSingleLinkRegularFile(metadata, label) {
+  assert.equal(metadata.isFile(), true, `${label} must be a regular file.`);
+  assert.equal(metadata.nlink, 1, `${label} must have exactly one hard link.`);
+}
+
 function assertRealDirectoryWithin(parent, candidate, label) {
   assertPathWithin(parent, candidate, label);
   const candidateMetadata = lstatSync(candidate);
@@ -193,12 +198,12 @@ function assertRegularRealFileWithin(parent, candidate, label, expectedIdentity)
   assertPathWithin(parent, candidate, label);
   const linkMetadata = lstatSync(candidate);
   assert.equal(linkMetadata.isSymbolicLink(), false, `${label} must not be a symbolic link.`);
-  assert.equal(linkMetadata.isFile(), true, `${label} must be a regular file.`);
+  assertSingleLinkRegularFile(linkMetadata, label);
   const realParent = realpathSync(parent);
   const realCandidate = realpathSync(candidate);
   assertPathWithin(realParent, realCandidate, `${label} real path`);
   const metadata = statSync(realCandidate);
-  assert.equal(metadata.isFile(), true, `${label} real path must be a regular file.`);
+  assertSingleLinkRegularFile(metadata, `${label} real path`);
   assert.equal(sameFileIdentity(linkMetadata, metadata), true, `${label} identity changed during validation.`);
   if (expectedIdentity) {
     assert.equal(sameFileIdentity(metadata, expectedIdentity), true, `${label} identity changed after the source contract was validated.`);
@@ -211,7 +216,7 @@ function readVerifiedFile(parent, candidate, label, expectedIdentity) {
   const descriptor = openSync(verified.realPath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
   try {
     const openedMetadata = fstatSync(descriptor);
-    assert.equal(openedMetadata.isFile(), true, `${label} opened identity must be a regular file.`);
+    assertSingleLinkRegularFile(openedMetadata, `${label} opened identity`);
     assert.equal(sameFileIdentity(openedMetadata, verified.metadata), true, `${label} identity changed before read.`);
     const bytes = readFileSync(descriptor);
     const afterRead = assertRegularRealFileWithin(parent, candidate, label, openedMetadata);
@@ -227,7 +232,7 @@ function writeVerifiedFile(parent, candidate, bytes, label, expectedIdentity) {
   const descriptor = openSync(verified.realPath, constants.O_WRONLY | (constants.O_NOFOLLOW ?? 0));
   try {
     const openedMetadata = fstatSync(descriptor);
-    assert.equal(openedMetadata.isFile(), true, `${label} opened identity must be a regular file.`);
+    assertSingleLinkRegularFile(openedMetadata, `${label} opened identity`);
     assert.equal(sameFileIdentity(openedMetadata, verified.metadata), true, `${label} identity changed before write.`);
     ftruncateSync(descriptor, 0);
     writeFileSync(descriptor, bytes);

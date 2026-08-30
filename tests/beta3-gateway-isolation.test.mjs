@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { Buffer } from "node:buffer";
 import { DatabaseSync } from "node:sqlite";
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { link, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -143,6 +143,20 @@ describe("exact beta.3 Gateway lifecycle isolation", () => {
     });
   });
 
+  it("rejects an initial patch target hard-linked outside the installed host", async () => {
+    await withHostFixture(async ({ fixtureRoot, workspace, hostRoot, lifecycleRuntime, coordinator, worker, provenance }) => {
+      const outside = join(fixtureRoot, "outside-worker-hard-link.mjs");
+      await writeFile(outside, workerSource);
+      await rm(worker);
+      await link(outside, worker);
+
+      expect(() => isolateBeta3LifecycleRuntime({ workspace, hostRoot, lifecycleRuntime, provenance }))
+        .toThrow(/exactly one hard link/);
+      await expect(readFile(outside)).resolves.toEqual(workerSource);
+      await expect(readFile(coordinator)).resolves.toEqual(coordinatorSource);
+    });
+  });
+
   it("refuses to restore through a substituted symlink and never alters its outside target", async () => {
     await withHostFixture(async ({ fixtureRoot, workspace, hostRoot, lifecycleRuntime, worker, provenance }) => {
       const isolation = isolateBeta3LifecycleRuntime({ workspace, hostRoot, lifecycleRuntime, provenance });
@@ -153,6 +167,20 @@ describe("exact beta.3 Gateway lifecycle isolation", () => {
       await symlink(outside, worker);
 
       expect(() => isolation.restore()).toThrow(/restore every|symbolic link|identity changed/);
+      await expect(readFile(outside)).resolves.toEqual(outsideBytes);
+    });
+  });
+
+  it("refuses to restore through a substituted hard link and never alters its outside target", async () => {
+    await withHostFixture(async ({ fixtureRoot, workspace, hostRoot, lifecycleRuntime, worker, provenance }) => {
+      const isolation = isolateBeta3LifecycleRuntime({ workspace, hostRoot, lifecycleRuntime, provenance });
+      const outside = join(fixtureRoot, "outside-restore-hard-link.mjs");
+      const outsideBytes = Buffer.from("outside hard link must remain unchanged");
+      await writeFile(outside, outsideBytes);
+      await rm(worker);
+      await link(outside, worker);
+
+      expect(() => isolation.restore()).toThrow(/restore every|exactly one hard link|identity changed/);
       await expect(readFile(outside)).resolves.toEqual(outsideBytes);
     });
   });
