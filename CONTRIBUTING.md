@@ -26,8 +26,8 @@ OpenClaw state and validates the marked
 [configuration example](docs/configuration.md#complete-configuration-example)
 without synthesizing speech. CI also runs `npm run host:stable:smoke` on Node 24 to
 check npm peer resolution, managed install, and runtime registration on OpenClaw
-2026.11.13. Individual scripts can be run on their own while
-iterating.
+2026.11.13, and `npm run host:beta4:smoke` runs the same checks against
+OpenClaw 2026.12.1-beta.4. Individual scripts can be run on their own while iterating.
 
 ## Ground rules
 

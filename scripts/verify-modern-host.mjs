@@ -6,9 +6,10 @@ import { join } from "node:path";
 
 import { createIsolatedEnvironment, extractDocumentedConfig, PLUGIN_ID, SPEECH_PROVIDER_ID } from "./lib/beta3-host-contract.mjs";
 
-const version = "2026.11.13";
+const version = process.argv[2];
+assert.ok(version, "Pass an exact OpenClaw version to verify.");
 const root = process.cwd();
-const workspace = mkdtempSync(join(tmpdir(), "openclaw-tts-router-stable-host-"));
+const workspace = mkdtempSync(join(tmpdir(), "openclaw-tts-router-modern-host-"));
 
 try {
   const { environment, paths } = createIsolatedEnvironment({ workspace, materializeSecrets: true });
@@ -22,7 +23,7 @@ try {
   });
   const [packed] = JSON.parse(run("npm", ["pack", "--json", "--pack-destination", workspace], root));
   const artifact = join(workspace, packed.filename);
-  writeFileSync(join(workspace, "package.json"), JSON.stringify({ name: "stable-host-smoke", private: true }));
+  writeFileSync(join(workspace, "package.json"), JSON.stringify({ name: "modern-host-smoke", private: true }));
   run("npm", ["install", "--no-audit", "--no-fund", "--save-exact", `openclaw@${version}`, artifact]);
   const host = join(workspace, "node_modules", "openclaw");
   assert.equal(JSON.parse(readFileSync(join(host, "package.json"), "utf8")).version, version);
