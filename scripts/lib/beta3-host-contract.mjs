@@ -54,18 +54,18 @@ export function assertPathWithin(parent, candidate, label) {
   );
 }
 
-export function extractDocumentedConfig(readme) {
-  const start = readme.indexOf(DOCUMENTED_CONFIG_START);
-  const end = readme.indexOf(DOCUMENTED_CONFIG_END);
-  assert.notEqual(start, -1, `README is missing ${DOCUMENTED_CONFIG_START}.`);
-  assert.notEqual(end, -1, `README is missing ${DOCUMENTED_CONFIG_END}.`);
-  assert.equal(readme.indexOf(DOCUMENTED_CONFIG_START, start + 1), -1, "README contains duplicate config start markers.");
-  assert.equal(readme.indexOf(DOCUMENTED_CONFIG_END, end + 1), -1, "README contains duplicate config end markers.");
-  assert.equal(end > start, true, "README documented config markers are out of order.");
+export function extractDocumentedConfig(markdown) {
+  const start = markdown.indexOf(DOCUMENTED_CONFIG_START);
+  const end = markdown.indexOf(DOCUMENTED_CONFIG_END);
+  assert.notEqual(start, -1, `Configuration reference is missing ${DOCUMENTED_CONFIG_START}.`);
+  assert.notEqual(end, -1, `Configuration reference is missing ${DOCUMENTED_CONFIG_END}.`);
+  assert.equal(markdown.indexOf(DOCUMENTED_CONFIG_START, start + 1), -1, "Configuration reference contains duplicate config start markers.");
+  assert.equal(markdown.indexOf(DOCUMENTED_CONFIG_END, end + 1), -1, "Configuration reference contains duplicate config end markers.");
+  assert.equal(end > start, true, "Configuration reference documented config markers are out of order.");
 
-  const fenced = readme.slice(start + DOCUMENTED_CONFIG_START.length, end).trim();
+  const fenced = markdown.slice(start + DOCUMENTED_CONFIG_START.length, end).trim();
   const match = /^```json\r?\n([\s\S]+)\r?\n```$/u.exec(fenced);
-  assert.ok(match, "README host-contract configuration must be one strict JSON fence.");
+  assert.ok(match, "Configuration reference host-contract configuration must be one strict JSON fence.");
   return JSON.parse(match[1]);
 }
 

@@ -40,14 +40,20 @@ jobs:
       # Turns the real-opusenc voice-note test from a self-skip into a gate.
       - name: Install opus-tools
         run: |
-          # Use a signed Ubuntu mirror directly rather than the runner's
-          # cloud mirror, which can fail to serve Universe packages.
+          # Keep APT signature verification on both Ubuntu mirrors.
           sources="$(mktemp)"
           trap 'rm -f "$sources"' EXIT
-          printf '%s\n' 'deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://mirrors.edge.kernel.org/ubuntu noble main universe' > "$sources"
-          opts=(-o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=- -o Acquire::Retries=3)
-          sudo apt-get "${opts[@]}" update
-          sudo apt-get "${opts[@]}" install -y --no-install-recommends opus-tools
+          opts=(-o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 -o Acquire::https::Timeout=15)
+          install_from() {
+            printf 'deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] %s noble main universe\n' "$1" > "$sources" &&
+              sudo apt-get "${opts[@]}" update --error-on=any &&
+              sudo apt-get "${opts[@]}" install -y --no-install-recommends opus-tools
+          }
+          if ! install_from https://mirrors.edge.kernel.org/ubuntu; then
+            echo 'Primary Ubuntu mirror failed; trying archive.ubuntu.com'
+            install_from https://archive.ubuntu.com/ubuntu
+          fi
+          opusenc --version
 
       - name: Install dependencies
         run: npm ci

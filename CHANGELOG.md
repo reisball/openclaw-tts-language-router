@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   install and runtime smoke test. The configuration example uses that host’s
   `allowPromptModification` key for optional inbound guidance.
 
+### Changed
+
+- Documented supported OpenClaw and Node.js versions and added a speech-only
+  installation quickstart.
+
 ### Added
 
 - OpenClaw support from `2026.8.1-beta.3`; latest verified version:

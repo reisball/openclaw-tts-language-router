@@ -1,0 +1,187 @@
+# Configuration reference
+
+Start with the [speech-only quickstart](../README.md#quickstart). The plugin
+connects to explicitly configured OpenAI-compatible speech endpoints; it does
+not delegate to other OpenClaw speech providers.
+
+## Profiles and routes
+
+Each profile sets the complete `/audio/speech` URL and its default model and
+voice. Each route names a profile and can override its model, voice, or other
+non-secret request parameters. To use different backends, define more than one
+profile and point each route at the desired profile.
+
+Configure `de`, `en`, `es`, `zh`, and `fallback`. The optional `zh-CN` and
+`zh-TW` routes take precedence for those detected locales; otherwise the base
+`zh` route is used. Use the same profile in multiple routes to share an endpoint
+and its credentials. A profile can opt into streaming with `streaming: true`,
+or telephony by declaring the PCM or μ-law format and sample rate.
+
+## Profile credentials
+
+Set `apiKey` and any required custom `headers` on the profile, never on a route.
+On hosts that support plugin SecretRefs, use them to keep secrets out of
+`openclaw.json`. OpenClaw resolves the references before the plugin runs; the
+plugin accepts materialized strings but does not resolve references itself.
+See [OpenClaw secrets](https://docs.openclaw.ai/gateway/secrets) for setup.
+
+## Complete configuration example
+
+This example adds environment-backed secrets, a Traditional Chinese voice,
+streaming, and inbound guidance to the quickstart. Replace all placeholder
+values and provide the environment variables to the Gateway. On older supported
+beta hosts, use `allowPromptInjection` in place of
+`allowPromptModification` for the optional hook.
+
+<!-- beta3-host-contract-config:start -->
+```json
+{
+  "secrets": {
+    "providers": {
+      "default": {
+        "source": "env",
+        "allowlist": [
+          "TTS_ROUTER_SMOKE_API_KEY",
+          "TTS_ROUTER_SMOKE_TENANT"
+        ]
+      }
+    },
+    "defaults": {
+      "env": "default"
+    }
+  },
+  "plugins": {
+    "allow": [
+      "openclaw-tts-language-router"
+    ],
+    "entries": {
+      "openclaw-tts-language-router": {
+        "enabled": true,
+        "hooks": {
+          "allowConversationAccess": true,
+          "allowPromptModification": true
+        },
+        "config": {
+          "inboundLanguage": {
+            "enabled": true,
+            "agentIds": [
+              "support-agent"
+            ]
+          },
+          "profiles": {
+            "multilingual": {
+              "kind": "openai-compatible",
+              "endpoint": "https://tts.example.invalid/v1/audio/speech",
+              "apiKey": {
+                "source": "env",
+                "provider": "default",
+                "id": "TTS_ROUTER_SMOKE_API_KEY"
+              },
+              "headers": {
+                "x-tenant": {
+                  "source": "env",
+                  "provider": "default",
+                  "id": "TTS_ROUTER_SMOKE_TENANT"
+                }
+              },
+              "model": "multilingual-tts-v1",
+              "voice": "narrator",
+              "streaming": true
+            }
+          },
+          "routes": {
+            "de": {
+              "profile": "multilingual",
+              "voice": "de-narrator"
+            },
+            "en": {
+              "profile": "multilingual",
+              "voice": "en-narrator"
+            },
+            "es": {
+              "profile": "multilingual",
+              "voice": "es-narrator"
+            },
+            "zh": {
+              "profile": "multilingual",
+              "voice": "zh-narrator"
+            },
+            "zh-TW": {
+              "profile": "multilingual",
+              "voice": "zh-tw-narrator"
+            }
+          },
+          "fallback": {
+            "profile": "multilingual"
+          }
+        }
+      }
+    }
+  },
+  "tts": {
+    "auto": "always",
+    "provider": "tts-language-router"
+  }
+}
+```
+<!-- beta3-host-contract-config:end -->
+
+## Inbound response-language guidance
+
+Keep this off if you only want voice routing. To enable it, set
+`inboundLanguage.enabled: true`, provide a non-empty `agentIds` allowlist, and
+allow conversation access and prompt modification for the plugin. Only a
+matching agent receives the guidance.
+
+The hook detects the language of the current processed prompt, including any
+transcribed text OpenClaw puts there. It does not inspect attachments or use
+speech-to-text language metadata. A confident detection adds a fixed instruction
+for that turn (for example, ‘Reply to the user's current message in German
+(de).’). It does not copy user text or remember a language across turns.
+Ambiguous, short, mixed or unsupported input adds no instruction. A single Han
+character is too short for inbound guidance. Speech routing still uses the
+actual final reply, regardless of whether the agent followed the guidance.
+
+## Native Telegram voice notes (optional)
+
+If the backend returns WAV and you need a native Telegram voice message,
+install the system `opus-tools` package and configure the profile:
+
+```json
+{
+  "voiceNoteResponseFormat": "wav",
+  "voiceNoteTranscode": {
+    "outputFormat": "opus",
+    "bitrateKbps": 32
+  }
+}
+```
+
+`bitrateKbps` is optional (6–128, default 32). Use `opusencPath` only if you
+need to select a different executable; the default is `opusenc`. Conversion
+produces mono Ogg/Opus, has a 2 MiB output limit, and shares the synthesis
+timeout. Conversion failures do not fall back to WAV. Streaming voice notes
+are not supported in this mode; audio-file streaming and telephony are
+unaffected.
+
+## Detection and behavior
+
+Detection is local and deterministic. It ignores Markdown noise, URLs,
+punctuation, emoji, and fenced code for classification; synthesis receives
+the original text. Mixed Simplified/Traditional evidence selects base `zh`.
+A small Han fragment does not override clearly detected German, English, or
+Spanish. Japanese Kana is not treated as Chinese. Short, ambiguous, mixed,
+or unsupported replies use the configured fallback.
+
+Audio files request MP3 and voice notes request Opus unless the profile
+specifies another format. Streaming and telephony require explicit profile
+support. Empty, text/JSON, oversized (over 16 MiB), and timed-out responses
+fail with a sanitized error. Backend failures do not retry on another route.
+Default logs omit reply text and backend details; `debug: true` adds only
+detected language/category/confidence and the selected profile ID.
+
+## Endpoint trust
+
+Use an absolute, trusted HTTP(S) URL. Prefer HTTPS; use plain HTTP only for
+trusted local transports. The plugin rejects redirects, so configured
+credentials and headers go only to the endpoint you specified.
