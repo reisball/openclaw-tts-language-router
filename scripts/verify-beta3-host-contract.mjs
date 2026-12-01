@@ -220,6 +220,9 @@ async function verifyHostContract() {
 
   const documentedConfig = extractDocumentedConfig(readFileSync(join(root, "README.md"), "utf8"));
   assertDocumentedConfig(documentedConfig);
+  const hooks = documentedConfig.plugins.entries[PLUGIN_ID].hooks;
+  hooks.allowPromptInjection = hooks.allowPromptModification;
+  delete hooks.allowPromptModification;
   writeFileSync(join(consumer, "package.json"), `${JSON.stringify({
     name: "beta3-host-contract-smoke",
     version: "0.0.0",

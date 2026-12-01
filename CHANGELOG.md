@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Added verified OpenClaw `2026.11.13` compatibility and a packed-plugin
+  install and runtime smoke test. The configuration example uses that host’s
+  `allowPromptModification` key for optional inbound guidance.
+
 ### Added
 
 - OpenClaw support from `2026.8.1-beta.3`; latest verified version:

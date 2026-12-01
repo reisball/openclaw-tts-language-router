@@ -3,8 +3,8 @@
 [![CI](https://github.com/reisball/openclaw-tts-language-router/actions/workflows/ci.yml/badge.svg)](https://github.com/reisball/openclaw-tts-language-router/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-`openclaw-tts-language-router` supports OpenClaw from `2026.8.1-beta.3`.
-The latest verified version is `2026.9.1-beta.1`. It has two independent
+`openclaw-tts-language-router` supports the stable OpenClaw release `2026.11.13`
+and retains its previous beta compatibility. It has two independent
 layers:
 
 1. An optional inbound layer uses the current processed user prompt to add a
@@ -17,16 +17,15 @@ disabled by default. A model that does not follow an inbound instruction still
 gets a voice matching what it actually wrote.
 
 This repository is the canonical development source. The package is **not
-published to ClawHub or npm yet**. For v0.1.0, build and review an npm-pack
+published to ClawHub or npm yet**. Build and review an npm-pack
 tarball from the GitHub source, then give that artifact to OpenClaw.
 
 ## Requirements
 
-- **OpenClaw:** supported from `2026.8.1-beta.3`; latest verified version:
-  `2026.9.1-beta.1`. See `package.json` for the exact installable peer range.
-- **Node.js** matching the same range OpenClaw supports: `>=22.22.3 <23`,
-  `>=24.15.0 <25`, or `>=25.9.0`, plus npm 10 or newer to build and pack the
-  artifact.
+- **OpenClaw:** `2026.11.13` for the configuration below. That host requires Node
+  `>=24.16.0 <25 || >=26.1.0`; see `package.json` for the exact plugin peer range.
+- **Node.js** supported by your chosen OpenClaw version, plus npm 10 or
+  newer to build and pack the artifact.
 - **At least one OpenAI-compatible `/audio/speech` backend** you can reach from
   the OpenClaw host, plus its credential if it requires one.
 - **Optional:** the system `opus-tools` package, only if you enable native
@@ -35,23 +34,23 @@ tarball from the GitHub source, then give that artifact to OpenClaw.
 
 ## Install from GitHub source
 
-Use the v0.1.0 tag to build, review, test, and install the exact npm-pack
-artifact yourself:
+Build from the current source for OpenClaw `2026.11.13`; the older
+`v0.1.0` tag does not support this host:
 
 ```bash
 git clone https://github.com/reisball/openclaw-tts-language-router.git
 cd openclaw-tts-language-router
-git checkout v0.1.0
 npm ci
 npm run check            # full gate, including the packed-install smoke test
 npm pack                 # writes openclaw-tts-language-router-<version>.tgz
 
-openclaw plugins install npm-pack:"$PWD/openclaw-tts-language-router-0.1.0.tgz" --force
+openclaw plugins install npm-pack:"$PWD/openclaw-tts-language-router-0.1.0.tgz" --force --accept-capabilities
 ```
 
 `npm-pack:` uses the same managed npm project path as a registry install, so it
 is the closest local equivalent to a published package. `--force` confirms the
 reviewed non-ClawHub source and permits replacing an existing installation.
+Review the plugin before accepting its capabilities with `--accept-capabilities`.
 
 Do not give OpenClaw the Git repository or a GitHub-generated source archive:
 neither contains `dist/`, and OpenClaw installs git sources with lifecycle
@@ -94,7 +93,7 @@ openclaw plugins enable openclaw-tts-language-router
         "enabled": true,
         "hooks": {
           "allowConversationAccess": true,
-          "allowPromptInjection": true
+          "allowPromptModification": true
         },
         "config": {
           "inboundLanguage": {
@@ -162,7 +161,9 @@ openclaw plugins enable openclaw-tts-language-router
 <!-- beta3-host-contract-config:end -->
 
 The `hooks` permissions are required because this example enables the optional
-inbound layer. Replace the two placeholder environment variable names and the
+inbound layer. On older supported beta hosts, use
+`allowPromptInjection` instead of `allowPromptModification`. Replace the two
+placeholder environment variable names and the
 `.invalid` endpoint with your own SecretRef provider inputs and trusted backend.
 The example is strict JSON so it can be used directly as `openclaw.json`.
 
@@ -430,14 +431,17 @@ npm run boundary:check  # public OpenClaw SDK boundary, against the packed artif
 npm run pack:check      # npm pack --dry-run
 npm run install:smoke   # install the packed tarball and verify its contents
 npm run host:beta3:smoke  # exact beta.3 manifest/config/SecretRef host contract
+npm run host:stable:smoke  # managed install and runtime on OpenClaw 2026.11.13 (Node 24.16+)
 npm run peer:install:smoke  # fresh install with exact openclaw@2026.9.1-beta.1 peer, no ERESOLVE
 npm run audit:prod      # npm audit --omit=dev --audit-level=high
 ```
 
-All four smoke commands operate on a real `npm pack` artifact in a temporary
+The package and host smoke commands operate on a real `npm pack` artifact in a
+temporary
 directory. The beta.3 host-contract smoke additionally installs the tarball
 through exact `openclaw@2026.8.1-beta.3`, validates the marked `openclaw.json`
-example above, requires persisted cold discovery, resolves only two synthetic
+example with the legacy hook permission, requires persisted cold discovery,
+resolves only two synthetic
 SecretRefs, starts a loopback-only Gateway with every state/config/cache/temp/log
 path isolated and all update/catalog network work disabled, and checks runtime
 speech-provider plus enabled/disabled hook registration. It never synthesizes
@@ -456,6 +460,8 @@ Transcoding tests
 inject a fake `opusenc`, so `opus-tools` is not needed to run the suite; one
 integration test self-skips without it. CI installs `opus-tools` and runs the
 same `npm run check` on every supported Node line. It publishes nothing.
+On Node 24, CI also runs `npm run host:stable:smoke` to validate the packed
+plugin with the current stable OpenClaw installer and inspect runtime registration.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request, and
 [SECURITY.md](SECURITY.md) for how to report a vulnerability privately.
