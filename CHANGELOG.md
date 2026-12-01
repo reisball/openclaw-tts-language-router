@@ -100,9 +100,6 @@ First public release. The plugin has been exercised against an OpenClaw
 
 ### Added
 
-- OpenClaw `2026.12.1-beta.4` compatibility, covered by the packed-plugin
-  install and runtime smoke test on Node 24.
-
 - `tts-language-router` speech provider that detects the language of the actual
   final assistant reply and routes synthesis to a per-language backend route.
 - Named `openai-compatible` backend profiles holding the full `/audio/speech`
