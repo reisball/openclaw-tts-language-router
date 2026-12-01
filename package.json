@@ -40,7 +40,7 @@
   "openclaw": {
     "extensions": ["./dist/index.js"],
     "compat": {
-      "pluginApi": ">=2026.8.1-beta.2 <=2026.11.13",
+      "pluginApi": ">=2026.8.1-beta.2 <=2026.12.1-beta.4",
       "minGatewayVersion": "2026.8.1-beta.2"
     },
     "build": {
@@ -58,13 +58,14 @@
     "pack:check": "npm pack --dry-run",
     "install:smoke": "node ./scripts/verify-packed-install.mjs",
     "host:beta3:smoke": "node ./scripts/verify-beta3-host-contract.mjs",
-    "host:stable:smoke": "node ./scripts/verify-stable-host.mjs",
+    "host:stable:smoke": "node ./scripts/verify-modern-host.mjs 2026.11.13",
+    "host:beta4:smoke": "node ./scripts/verify-modern-host.mjs 2026.12.1-beta.4",
     "peer:install:smoke": "node ./scripts/verify-peer-install.mjs",
     "audit:prod": "npm audit --omit=dev --audit-level=high",
     "check": "npm run lint && npm run typecheck && npm test && npm run build && npm run boundary:check && npm run pack:check && npm run install:smoke && npm run host:beta3:smoke && npm run peer:install:smoke && npm run audit:prod"
   },
   "peerDependencies": {
-    "openclaw": ">=2026.8.1-beta.2 <2026.9.0 || 2026.9.1-beta.1 || 2026.11.13"
+    "openclaw": ">=2026.8.1-beta.2 <2026.9.0 || 2026.9.1-beta.1 || 2026.11.13 || 2026.12.1-beta.4"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.0",

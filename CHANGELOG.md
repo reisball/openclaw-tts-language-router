@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- OpenClaw `2026.12.1-beta.4` compatibility, covered by the packed-plugin
+  install and runtime smoke test on Node 24.
+
 - OpenClaw support from `2026.8.1-beta.3`; latest verified version:
   `2026.9.1-beta.1`.
 - Automated compatibility and peer-install coverage for the latest verified
@@ -96,6 +99,9 @@ First public release. The plugin has been exercised against an OpenClaw
 `2026.8.1-beta.2` plugin SDK and declares `>=2026.8.1-beta.2 <2026.9.0`.
 
 ### Added
+
+- OpenClaw `2026.12.1-beta.4` compatibility, covered by the packed-plugin
+  install and runtime smoke test on Node 24.
 
 - `tts-language-router` speech provider that detects the language of the actual
   final assistant reply and routes synthesis to a per-language backend route.
