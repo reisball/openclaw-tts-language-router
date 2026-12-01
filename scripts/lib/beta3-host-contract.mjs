@@ -84,7 +84,7 @@ export function assertDocumentedConfig(config) {
   assert.equal(entry.enabled, true, "Documented plugin entry must be enabled.");
   assert.deepEqual(entry.hooks, {
     allowConversationAccess: true,
-    allowPromptInjection: true
+    allowPromptModification: true
   }, "Documented hook policy drifted.");
 
   const pluginConfig = entry.config;

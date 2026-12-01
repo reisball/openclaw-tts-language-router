@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       matrix:
         # The three Node lines allowed by "engines" in package.json, which
-        # mirrors the range OpenClaw itself supports.
+        # keeps coverage for the supported legacy OpenClaw hosts.
         node-version: ['22.x', '24.x', '25.x']
     steps:
       - name: Check out repository
@@ -51,3 +51,8 @@ jobs:
       # host-contract smokes, exact latest-peer install, and prod audit.
       - name: Run quality gates
         run: npm run check
+
+      # OpenClaw 2026.11.13 no longer supports Node 22 or 25.
+      - name: Verify the packed plugin on OpenClaw 2026.11.13
+        if: matrix.node-version == '24.x'
+        run: npm run host:stable:smoke

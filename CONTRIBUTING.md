@@ -23,7 +23,9 @@ It runs, in order: `lint`, `typecheck`, `test`, `build`, `boundary:check`,
 `pack:check`, `install:smoke`, `host:beta3:smoke`, `peer:install:smoke`, and
 `audit:prod`. The beta.3 gate installs the actual tarball into isolated
 OpenClaw state, derives its config from the marked README example, and performs
-no synthesis request. Individual scripts can be run on their own while
+no synthesis request. CI also runs `npm run host:stable:smoke` on Node 24 to
+check npm peer resolution, managed install, and runtime registration on OpenClaw
+2026.11.13. Individual scripts can be run on their own while
 iterating.
 
 ## Ground rules
@@ -66,7 +68,7 @@ installed.
 
 `openclaw.compat.pluginApi`, `openclaw.build.*`, and `peerDependencies.openclaw`
 are asserted in `tests/public-boundary.test.ts`. Only widen the supported range
-with concrete evidence — a build and a passing suite against that host's public
+with concrete evidence — a build and a passing host smoke or suite against the public
 SDK. "It probably still works" is not evidence.
 
 ## Commits and pull requests

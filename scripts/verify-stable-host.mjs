@@ -1,0 +1,68 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { createIsolatedEnvironment, extractDocumentedConfig, PLUGIN_ID, SPEECH_PROVIDER_ID } from "./lib/beta3-host-contract.mjs";
+
+const version = "2026.11.13";
+const root = process.cwd();
+const workspace = mkdtempSync(join(tmpdir(), "openclaw-tts-router-stable-host-"));
+
+try {
+  const { environment, paths } = createIsolatedEnvironment({ workspace, materializeSecrets: true });
+  mkdirSync(paths.temp, { recursive: true });
+  const env = {
+    ...environment,
+    OPENCLAW_DISABLE_COMPILE_CACHE: "1"
+  };
+  const run = (command, args, cwd = workspace) => execFileSync(command, args, {
+    cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 180_000
+  });
+  const [packed] = JSON.parse(run("npm", ["pack", "--json", "--pack-destination", workspace], root));
+  const artifact = join(workspace, packed.filename);
+  writeFileSync(join(workspace, "package.json"), JSON.stringify({ name: "stable-host-smoke", private: true }));
+  run("npm", ["install", "--no-audit", "--no-fund", "--save-exact", `openclaw@${version}`, artifact]);
+  const host = join(workspace, "node_modules", "openclaw");
+  assert.equal(JSON.parse(readFileSync(join(host, "package.json"), "utf8")).version, version);
+
+  const cli = (...args) => run(process.execPath, [join(host, "openclaw.mjs"), ...args]);
+  const config = extractDocumentedConfig(readFileSync(join(root, "README.md"), "utf8"));
+  // Avoid querying any developer's default Gateway during runtime inspection.
+  config.gateway = { mode: "local", bind: "loopback", port: 1 };
+  config.logging = { file: join(workspace, "openclaw.log") };
+  const writeConfig = () => writeFileSync(paths.config, JSON.stringify(config), { mode: 0o600 });
+  mkdirSync(paths.state, { recursive: true });
+  writeConfig();
+  cli("plugins", "install", `npm-pack:${artifact}`, "--force", "--accept-capabilities");
+
+  const validate = () => assert.equal(JSON.parse(cli("config", "validate", "--json")).valid, true);
+  validate();
+  const inspect = (...args) => JSON.parse(cli("plugins", "inspect", PLUGIN_ID, "--json", ...args));
+  const cold = inspect();
+  assert.equal(cold.plugin.id, PLUGIN_ID);
+  assert.equal(cold.install.artifactKind, "npm-pack");
+  assert.equal(cold.install.sourcePath, artifact);
+
+  const verifyRuntime = (hooks) => {
+    const report = inspect("--runtime");
+    assert.equal(report.plugin.status, "loaded");
+    assert.equal(report.plugin.imported, true);
+    assert.deepEqual(report.plugin.speechProviderIds, [SPEECH_PROVIDER_ID]);
+    assert.deepEqual(report.typedHooks.map(({ name }) => name), hooks);
+  };
+  verifyRuntime(["before_prompt_build"]);
+
+  // Preserve any plugin installer changes to the persisted config.
+  const installed = JSON.parse(readFileSync(paths.config, "utf8"));
+  const entry = installed.plugins.entries[PLUGIN_ID];
+  delete entry.config.inboundLanguage;
+  delete entry.hooks;
+  writeFileSync(paths.config, JSON.stringify(installed), { mode: 0o600 });
+  validate();
+  verifyRuntime([]);
+  console.log(`Verified ${packed.filename} with npm and OpenClaw ${version}: managed install, configuration, speech provider and optional hook.`);
+} finally {
+  rmSync(workspace, { recursive: true, force: true });
+}
