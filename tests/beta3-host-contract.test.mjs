@@ -110,9 +110,9 @@ function resolvedAudit() {
 }
 
 describe("exact beta.3 host-contract smoke assertions", () => {
-  it("derives the tested openclaw.json from the exact README fence", async () => {
-    const readme = await readFile(join(process.cwd(), "README.md"), "utf8");
-    const config = extractDocumentedConfig(readme);
+  it("derives the tested openclaw.json from the configuration reference fence", async () => {
+    const reference = await readFile(join(process.cwd(), "docs", "configuration.md"), "utf8");
+    const config = extractDocumentedConfig(reference);
 
     expect(() => assertDocumentedConfig(config)).not.toThrow();
     expect(config.tts.provider).toBe(SPEECH_PROVIDER_ID);
@@ -126,7 +126,7 @@ describe("exact beta.3 host-contract smoke assertions", () => {
   });
 
   it("derives disabled-hook and network-disabled Gateway variants without mutating the documentation", async () => {
-    const config = extractDocumentedConfig(await readFile(join(process.cwd(), "README.md"), "utf8"));
+    const config = extractDocumentedConfig(await readFile(join(process.cwd(), "docs", "configuration.md"), "utf8"));
     const disabled = disabledInboundConfig(config);
     const gateway = gatewaySafeConfig(config, "/isolated/logs/gateway.log");
 

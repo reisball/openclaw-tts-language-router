@@ -218,7 +218,7 @@ async function verifyHostContract() {
     return;
   }
 
-  const documentedConfig = extractDocumentedConfig(readFileSync(join(root, "README.md"), "utf8"));
+  const documentedConfig = extractDocumentedConfig(readFileSync(join(root, "docs", "configuration.md"), "utf8"));
   assertDocumentedConfig(documentedConfig);
   const hooks = documentedConfig.plugins.entries[PLUGIN_ID].hooks;
   hooks.allowPromptInjection = hooks.allowPromptModification;

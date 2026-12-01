@@ -7,8 +7,8 @@ development source; issues and pull requests are welcome at
 ## Prerequisites
 
 - Node.js matching the `engines` range in `package.json`
-  (`>=22.22.3 <23`, `>=24.15.0 <25`, or `>=25.9.0`) — the same range OpenClaw
-  itself supports.
+  (`>=22.22.3 <23`, `>=24.15.0 <25`, or `>=25.9.0`). Use Node
+  `>=24.16.0 <25` for the stable host smoke to match CI.
 - npm 10 or newer.
 - Optional: the system `opus-tools` package, only if you work on or manually
   exercise Telegram voice-note transcoding.
@@ -22,8 +22,9 @@ npm run check
 It runs, in order: `lint`, `typecheck`, `test`, `build`, `boundary:check`,
 `pack:check`, `install:smoke`, `host:beta3:smoke`, `peer:install:smoke`, and
 `audit:prod`. The beta.3 gate installs the actual tarball into isolated
-OpenClaw state, derives its config from the marked README example, and performs
-no synthesis request. CI also runs `npm run host:stable:smoke` on Node 24 to
+OpenClaw state and validates the marked
+[configuration example](docs/configuration.md#complete-configuration-example)
+without synthesizing speech. CI also runs `npm run host:stable:smoke` on Node 24 to
 check npm peer resolution, managed install, and runtime registration on OpenClaw
 2026.11.13. Individual scripts can be run on their own while
 iterating.

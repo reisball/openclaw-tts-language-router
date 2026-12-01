@@ -28,7 +28,7 @@ try {
   assert.equal(JSON.parse(readFileSync(join(host, "package.json"), "utf8")).version, version);
 
   const cli = (...args) => run(process.execPath, [join(host, "openclaw.mjs"), ...args]);
-  const config = extractDocumentedConfig(readFileSync(join(root, "README.md"), "utf8"));
+  const config = extractDocumentedConfig(readFileSync(join(root, "docs", "configuration.md"), "utf8"));
   // Avoid querying any developer's default Gateway during runtime inspection.
   config.gateway = { mode: "local", bind: "loopback", port: 1 };
   config.logging = { file: join(workspace, "openclaw.log") };
@@ -59,6 +59,19 @@ try {
   const entry = installed.plugins.entries[PLUGIN_ID];
   delete entry.config.inboundLanguage;
   delete entry.hooks;
+  writeFileSync(paths.config, JSON.stringify(installed), { mode: 0o600 });
+  validate();
+  verifyRuntime([]);
+
+  // Validate the exact speech-only quickstart while keeping installer metadata.
+  const readme = readFileSync(join(root, "README.md"), "utf8");
+  const quickstartSection = readme.split("### 2. Configure speech routing")[1]?.split("### 3.")[0];
+  const quickstartFence = quickstartSection?.match(/\n```json\n([\s\S]+?)\n```\n/);
+  assert.ok(quickstartFence, "README speech-routing quickstart must include a JSON configuration.");
+  const quickstart = JSON.parse(quickstartFence[1]);
+  installed.plugins.allow = quickstart.plugins.allow;
+  installed.plugins.entries[PLUGIN_ID] = quickstart.plugins.entries[PLUGIN_ID];
+  installed.tts = quickstart.tts;
   writeFileSync(paths.config, JSON.stringify(installed), { mode: 0o600 });
   validate();
   verifyRuntime([]);
