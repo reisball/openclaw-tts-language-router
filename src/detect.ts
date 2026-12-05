@@ -80,11 +80,17 @@ function detectLatin(text: string, minimumMargin = 0.10): DetectionResult {
 function detectLatinMessage(text: string, hasSmallHanFragment: boolean): DetectionResult {
   const latinText = (part: string) => spokenText(part).replace(HAN, " ").trim();
   const normalized = latinText(text);
+  // Count words before punctuation stripping so a hyphenated name does not
+  // manufacture a third word. ELD still receives its normal cleaned text.
+  if ((text.match(/\p{Script=Latin}[\p{Script=Latin}\p{M}]*(?:[-\u2010\u2011]\p{Script=Latin}[\p{Script=Latin}\p{M}]*)*/gu)?.length ?? 0) < 3) {
+    return { confidence: 0, category: normalized ? "ambiguous" : "empty" };
+  }
   const whole = detectLatin(normalized, hasSmallHanFragment ? 0.08 : 0.10);
   const sentences = text.split(/[.!?。！？\r\n]+/u).map(latinText).filter(Boolean);
-  // A close runner-up is not evidence of a language switch if ELD independently
-  // finds the same reliable winner in both halves of a single passage.
-  const closeWinner = whole.category === "mixed" && sentences.length === 1
+  // A short greeting cannot be classified on its own and shouldn't disable
+  // corroboration of the only substantial passage.
+  const passages = sentences.filter((sentence) => sentence.split(/\s+/u).length >= 3);
+  const closeWinner = whole.category === "mixed" && passages.length === 1
     ? detectLatin(normalized, 0).language
     : undefined;
   let corroborated = false;
@@ -97,11 +103,17 @@ function detectLatinMessage(text: string, hasSmallHanFragment: boolean): Detecti
     // Compare the halves only when there are enough words for both.
     if (words.length >= 8 && words.length <= 24) {
       const midpoint = Math.floor(words.length / 2);
-      const margin = closeWinner ? 0 : undefined;
-      const first = detectLatin(words.slice(0, midpoint).join(" "), margin).language;
-      const second = detectLatin(words.slice(midpoint).join(" "), margin).language;
-      corroborated = closeWinner !== undefined && first === closeWinner && second === closeWinner;
+      const firstText = words.slice(0, midpoint).join(" ");
+      const secondText = words.slice(midpoint).join(" ");
+      const first = detectLatin(firstText).language;
+      const second = detectLatin(secondText).language;
       if (first && second && first !== second) return { confidence: 0, category: "mixed" };
+      // Agreement at zero margin isn't enough: one half must independently
+      // clear the normal margin so two weak matches cannot force a route.
+      if (closeWinner !== undefined && (first === closeWinner || second === closeWinner)) {
+        corroborated = (first ?? detectLatin(firstText, 0).language) === closeWinner
+          && (second ?? detectLatin(secondText, 0).language) === closeWinner;
+      }
     }
     for (let offset = 0; offset < words.length; offset += 24) {
       const segment = detectLatin(words.slice(offset, offset + 24).join(" "), 0.08);

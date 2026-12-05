@@ -76,8 +76,12 @@ describe("plugin registration integration", () => {
   it.each([
     ["danke für die einladung gracias por la invitación", "standard"],
     ["gracias por la invitación danke für die einladung", "standard"],
-    ["me puedes decir a qué hora sale el tren de la estación", "spanish"]
-  ])("routes an unpunctuated voice note: %s", async (text, voice) => {
+    ["me puedes decir a qué hora sale el tren de la estación", "spanish"],
+    ["Hola. ¿Me puedes decir a qué hora sale el tren de la estación?", "spanish"],
+    ["podes dicirme a que hora sae o tren da estación", "standard"],
+    ["Jean-Claude Juncker", "standard"],
+    ["Marie-Claire Dubois", "standard"]
+  ])("routes a voice note: %s", async (text, voice) => {
     let provider: SpeechProviderPlugin | undefined;
     entry.register({
       registerSpeechProvider: (candidate: SpeechProviderPlugin) => { provider = candidate; },
@@ -97,9 +101,10 @@ describe("plugin registration integration", () => {
         profiles: {
           standard: { ...profile, voice: "standard" },
           german: { ...profile, voice: "german" },
-          spanish: { ...profile, voice: "spanish" }
+          spanish: { ...profile, voice: "spanish" },
+          french: { ...profile, voice: "french" }
         },
-        routes: { de: { profile: "german" }, es: { profile: "spanish" }, en: { profile: "standard" }, zh: { profile: "standard" } },
+        routes: { de: { profile: "german" }, es: { profile: "spanish" }, fr: { profile: "french" }, en: { profile: "standard" }, zh: { profile: "standard" } },
         fallback: { profile: "standard" }
       }
     });
