@@ -1,7 +1,7 @@
 import { definePluginEntry } from "openclaw/plugin-sdk/plugin-entry";
 
 import { PLUGIN_ID } from "./constants.js";
-import { detectInboundLanguage } from "./detect.js";
+import { localLanguageDetector } from "./detect.js";
 import { inboundLanguageApplies, parseInboundLanguageConfig, responseLanguageInstruction } from "./inbound.js";
 import { createLanguageRouterProvider } from "./router.js";
 
@@ -30,7 +30,7 @@ export default definePluginEntry({
       // fails closed instead of widening an explicitly selected-agent policy.
       if (!inboundLanguageApplies(inboundLanguage, ctx.agentId)) return;
 
-      const detected = detectInboundLanguage(event.prompt);
+      const detected = localLanguageDetector.detect(event.prompt, "inbound");
       if (!detected.language) return;
 
       return { appendSystemContext: responseLanguageInstruction(detected.language) };

@@ -12,6 +12,14 @@ export interface DetectionOptions {
   minimumHanCharacters?: number;
 }
 
+export interface LanguageDetector {
+  detect(text: string, context: "reply" | "inbound"): DetectionResult;
+}
+
+export const localLanguageDetector: LanguageDetector = {
+  detect: (text, context) => context === "inbound" ? detectInboundLanguage(text) : detectReplyLanguage(text)
+};
+
 const WORDS: Readonly<Record<"de" | "en" | "es", ReadonlySet<string>>> = {
   de: new Set(["der", "die", "das", "und", "ist", "ein", "eine", "mit", "nicht", "für", "auf", "wir", "ich", "sie", "dies", "diese", "diesen", "antwort", "danke", "bitte", "heute", "wird", "zum", "von", "im"]),
   en: new Set(["the", "and", "is", "are", "this", "that", "with", "for", "you", "your", "we", "our", "a", "an", "to", "of", "in", "on", "it", "will", "can", "please", "thank", "response", "today"]),
