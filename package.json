@@ -1,6 +1,6 @@
 {
   "name": "openclaw-tts-language-router",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Opt-in inbound-language reply guidance and final-reply speech routing for OpenClaw",
   "license": "MIT",
   "homepage": "https://github.com/reisball/openclaw-tts-language-router#readme",
@@ -40,7 +40,7 @@
   "openclaw": {
     "extensions": ["./dist/index.js"],
     "compat": {
-      "pluginApi": ">=2026.8.1-beta.2 <=2026.12.2",
+      "pluginApi": ">=2026.8.1-beta.2 <=2026.12.3",
       "minGatewayVersion": "2026.8.1-beta.2"
     },
     "build": {
@@ -65,7 +65,7 @@
     "check": "npm run lint && npm run typecheck && npm test && npm run build && npm run boundary:check && npm run pack:check && npm run install:smoke && npm run host:beta3:smoke && npm run peer:install:smoke && npm run audit:prod"
   },
   "peerDependencies": {
-    "openclaw": ">=2026.8.1-beta.2 <2026.9.0 || 2026.9.1-beta.1 || 2026.11.13 || 2026.12.1-beta.4 || 2026.12.1 || 2026.12.2"
+    "openclaw": ">=2026.8.1-beta.2 <2026.9.0 || 2026.9.1-beta.1 || 2026.11.13 || 2026.12.1-beta.4 || 2026.12.1 || 2026.12.2 || 2026.12.3"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.0",

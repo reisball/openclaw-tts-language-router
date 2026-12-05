@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## 0.2.0 (next release)
+
+- Shortened the README and contribution guide, and separated setup and the
+  detailed compatibility matrix.
+
 - Added verified OpenClaw `2026.11.13` compatibility and a packed-plugin
   install and runtime smoke test. The configuration example uses that host’s
   `allowPromptModification` key for optional inbound guidance.
@@ -18,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- OpenClaw `2026.12.1` and `2026.12.2` stable compatibility, with a separate
+- OpenClaw `2026.12.1`, `2026.12.2`, and `2026.12.3` stable compatibility, with a separate
   packed-plugin install and runtime smoke test for each on Node 24.
 
 - OpenClaw `2026.12.1-beta.4` compatibility, covered by the packed-plugin
@@ -56,7 +61,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - This package is not published on npm. When an OpenClaw core/channel update
   changes the host version (including a move from 2026.8.x to 2026.9.x), the
   maintenance flow must not depend on a registry lookup for
-  `openclaw-tts-language-router@0.1.0` — no registry entry exists. Rebuild the
+  `openclaw-tts-language-router` — no registry entry exists. Rebuild the
   reviewed npm-pack artifact from source and reinstall it explicitly with
   `npm-pack:` and `--force` during the controlled update flow.
 

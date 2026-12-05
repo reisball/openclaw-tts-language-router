@@ -80,3 +80,7 @@ jobs:
       - name: Verify the packed plugin on OpenClaw 2026.12.2
         if: matrix.node-version == '24.x'
         run: node scripts/verify-modern-host.mjs 2026.12.2
+
+      - name: Verify the packed plugin on OpenClaw 2026.12.3
+        if: matrix.node-version == '24.x'
+        run: node scripts/verify-modern-host.mjs 2026.12.3

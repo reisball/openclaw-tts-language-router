@@ -65,10 +65,10 @@ try {
   verifyRuntime([]);
 
   // Validate the exact speech-only quickstart while keeping installer metadata.
-  const readme = readFileSync(join(root, "README.md"), "utf8");
-  const quickstartSection = readme.split("### 2. Configure speech routing")[1]?.split("### 3.")[0];
+  const setup = readFileSync(join(root, "docs", "setup.md"), "utf8");
+  const quickstartSection = setup.split("### 2. Configure speech routing")[1]?.split("### 3.")[0];
   const quickstartFence = quickstartSection?.match(/\n```json\n([\s\S]+?)\n```\n/);
-  assert.ok(quickstartFence, "README speech-routing quickstart must include a JSON configuration.");
+  assert.ok(quickstartFence, "Setup guide speech-routing quickstart must include a JSON configuration.");
   const quickstart = JSON.parse(quickstartFence[1]);
   installed.plugins.allow = quickstart.plugins.allow;
   installed.plugins.entries[PLUGIN_ID] = quickstart.plugins.entries[PLUGIN_ID];
