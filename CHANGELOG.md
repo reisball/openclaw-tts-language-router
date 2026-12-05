@@ -1,103 +1,11 @@
 # Changelog
 
-All notable changes to this project are documented in this file.
+## 0.2.0
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
-
-## [Unreleased]
-
-## 0.2.0 (next release)
-
-- Shortened the README and contribution guide, and moved setup to a separate guide.
-
-- Added verified OpenClaw `2026.11.13` compatibility and a packed-plugin
-  install and runtime smoke test. The configuration example uses that host’s
-  `allowPromptModification` key for optional inbound guidance.
-
-### Changed
-
-- Documented supported OpenClaw and Node.js versions and added a speech-only
-  installation quickstart.
-
-### Added
-
-- OpenClaw `2026.12.1`, `2026.12.2`, and `2026.12.3` stable compatibility, with a separate
-  packed-plugin install and runtime smoke test for each on Node 24.
-
-- OpenClaw `2026.12.1-beta.4` compatibility, covered by the packed-plugin
-  install and runtime smoke test on Node 24.
-
-- OpenClaw support from `2026.8.1-beta.3`; latest verified version:
-  `2026.9.1-beta.1`.
-- Automated compatibility and peer-install coverage for the latest verified
-  OpenClaw version.
-- An exact `openclaw@2026.8.1-beta.3` packed-artifact host-contract smoke gate
-  for cold discovery, manifest and documented-config validation, synthetic
-  SecretRef materialization, provider registration, and conditional hook
-  registration in fully isolated host state.
-
-### Fixed
-
-- Hardened the backend endpoint and redirect policy. Cold manifest validation
-  and runtime validation now agree that a profile `endpoint` must be an
-  absolute `http://` or `https://` URL: relative URLs, protocol-relative URLs,
-  every other scheme, and URL-embedded credentials fail closed before any
-  synthesis request is sent. Backend HTTP redirects are rejected by default
-  and never followed — same-origin or cross-origin, any 3xx status — through
-  native fetch redirect refusal plus a redirect-status guard; a redirect
-  becomes the sanitized provider error, the `Location` target is never
-  resolved or exposed, and no second request is made, so configured
-  credentials and headers are only ever sent to the declared endpoint.
-  Intentional direct HTTP support for trusted loopback/LAN backends and
-  direct HTTPS are unchanged, as are deadlines, bounded bodies, cleanup, and
-  sanitized errors.
-- The npm peer range now admits the latest verified OpenClaw version without
-  `ERESOLVE`; a packed peer-install smoke test guards it.
-
-### Upgrade notes
-
-- This package is not published on npm. When an OpenClaw core/channel update
-  changes the host version (including a move from 2026.8.x to 2026.9.x), the
-  maintenance flow must not depend on a registry lookup for
-  `openclaw-tts-language-router` — no registry entry exists. Rebuild the
-  reviewed npm-pack artifact from source and reinstall it explicitly with
-  `npm-pack:` and `--force` during the controlled update flow.
-
-- OpenClaw SecretRef support for backend profile credentials. The manifest
-  declares `profiles.*.apiKey` and `profiles.*.headers.*` under
-  `configContracts.secretInputs` (expected resolved type: string), and
-  `uiHints` mark both credential surfaces as sensitive. An OpenClaw host that
-  supports manifest plugin secret inputs owns materialization at gateway
-  startup/reload; unresolved or malformed refs are host configuration/
-  materialization failures, never plugin diagnostics.
-
-### Changed
-
-- Every backend audio response is now bounded and validated through one shared
-  path before it reaches OpenClaw. Buffered, telephony, and streamed synthesis
-  reject empty bodies and `text/*`/JSON content types — including duplicate or
-  comma-combined `Content-Type` values where any member is text or JSON — cap
-  a response at 16 MiB whether declared by `content-length` or discovered
-  while reading, keep the request's end-to-end deadline (re-checked after
-  every read settles), and cancel the backend response body on every failure,
-  including non-2xx responses, within the remaining deadline. Streamed output
-  enforces the same bound, deadline, and empty-body rules while it flows,
-  validates every chunk, and its `release` callback now cancels the backend
-  body even while a host reader holds the stream. All such failures surface
-  the existing sanitized provider error with no cross-language retry.
-- The cold config schema accepts either a plaintext string or a structured
-  SecretRef object (`{source, provider, id}`) for profile API keys and header
-  values, while surrounding object schemas stay strict.
-- Runtime parsing is fail-closed for credential values that reach the plugin
-  runtime: the plugin accepts only non-empty resolved strings, rejects blank
-  or non-string credential values (for example in plain-literal or
-  non-materialized invocation paths) without sending backend requests, and
-  its diagnostics name only the configuration path, never the credential
-  value. The plugin never sees or logs unresolved SecretRef objects; the
-  host owns that degradation surface. README and SECURITY documentation now
-  show real structured SecretRef examples instead of a vague
-  environment-reference note.
+- Install from ClawHub or [build from source](https://github.com/reisball/openclaw-tts-language-router/blob/main/docs/setup.md#1-build-and-install).
+- Supports OpenClaw 2026.11.13 and newer (stable).
+- Use OpenClaw SecretRefs for backend API keys and headers.
+- Backend requests no longer follow redirects, so credentials stay with the configured endpoint.
 
 ## [0.1.0] - 2026-08-26
 
@@ -137,5 +45,4 @@ First public release. The plugin has been exercised against an OpenClaw
   SDK boundary verification, `npm pack` dry run, packed-install smoke test, and
   a production audit.
 
-[Unreleased]: https://github.com/reisball/openclaw-tts-language-router/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/reisball/openclaw-tts-language-router/releases/tag/v0.1.0
