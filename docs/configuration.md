@@ -1,6 +1,6 @@
 # Configuration reference
 
-Start with the [speech-only quickstart](setup.md). The plugin
+For installation and a first reply, follow [Setup](setup.md). The plugin
 connects to explicitly configured OpenAI-compatible speech endpoints; it does
 not delegate to other OpenClaw speech providers.
 

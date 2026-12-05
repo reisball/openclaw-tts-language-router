@@ -1,15 +1,21 @@
 # Setup
 
-You need a [supported OpenClaw host](compatibility.md), npm 10 or newer, and a trusted
+You need a [supported OpenClaw host](compatibility.md) and a trusted
 OpenAI-compatible `/audio/speech` backend. If it requires credentials, see
 [profile credentials](configuration.md#profile-credentials).
 
 ### 1. Build and install
 
-Build and install an npm tarball from source. Use `main` for the current
+Choose [ClawHub](../README.md#install-from-clawhub) once the package is
+published, or build from source as shown below. Both paths use the same
+configuration in step 2.
+
+#### Build from source
+
+With npm 10 or newer, build and install an npm tarball. Use `main` for the current
 development version, or check out the branch or tag matching this guide before
 building. The older `v0.1.0` tag does not include the current host compatibility
-changes. The plugin is not on npm or ClawHub.
+changes.
 
 ```bash
 git clone https://github.com/reisball/openclaw-tts-language-router.git

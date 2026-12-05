@@ -19,12 +19,21 @@ configured OpenAI-compatible speech endpoint.
 
 ## Getting started
 
-You need a [supported OpenClaw host](#supported-versions), npm 10 or later,
-and a trusted OpenAI-compatible `/audio/speech` backend.
+You need a [supported OpenClaw host](#supported-versions) and a trusted
+OpenAI-compatible `/audio/speech` backend.
 
-Follow [Setup][setup] to build and install the plugin, configure routing,
-and try a reply in German and English. To add credentials, voices, or backends,
-see [Plugin Configuration][config].
+### Install from ClawHub
+
+Available once the plugin is published. Replace `<package-spec>` with the
+package name shown on its ClawHub listing:
+
+```sh
+openclaw plugins install "clawhub:<package-spec>"
+```
+
+Until then, [build from source][install] (npm 10 or later).
+Then follow [Setup][setup] to configure routing and try a reply in German and
+English. For all settings, see [Plugin Configuration][config].
 
 ### Supported versions
 
@@ -37,12 +46,7 @@ Node 24 for each version above. See the [full compatibility matrix][compatibilit
 for prereleases, older hosts, and the difference between declared support and
 test coverage.
 
-## Build from source
-
-The plugin is not published to npm or ClawHub. Use the
-[tarball build and install steps][install] to install
-the current source, not the older `v0.1.0` tag. For updates, troubleshooting,
-and uninstalling, see [Maintenance][maintenance].
+For updates, troubleshooting, and uninstalling, see [Maintenance][maintenance].
 
 ## Contributing
 
