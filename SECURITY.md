@@ -2,13 +2,10 @@
 
 ## Supported versions
 
-This project is at `0.1.0` and has a single supported line: the latest released
-version on the `main` branch. Fixes are delivered as new releases rather than
-backports.
-
-The plugin supports OpenClaw from `2026.8.1-beta.3`. The latest verified
-version is `2026.9.1-beta.1`. Reports against other hosts are still welcome,
-but may be closed as out of scope.
+Only the latest released plugin version receives security fixes. Fixes are
+delivered in new versions rather than backports. For OpenClaw host versions
+covered by the current source, see the
+[compatibility matrix](docs/compatibility.md).
 
 ## Reporting a vulnerability
 
@@ -73,7 +70,7 @@ This plugin's own attack surface, in particular:
 - This package is not published on npm. During a controlled maintenance flow
   that updates the OpenClaw core or channel (including a host move from
   2026.8.x to 2026.9.x), do not let the host depend on a registry lookup for
-  `openclaw-tts-language-router@0.1.0`; it does not exist in any registry.
+  `openclaw-tts-language-router`; it is not published to a registry.
   Reinstall the reviewed npm-pack artifact explicitly with `npm-pack:` and
   `--force` after rebuilding it from the reviewed source.
 - Backend credentials live in profile configuration. Keep the OpenClaw
@@ -98,7 +95,7 @@ This plugin's own attack surface, in particular:
   }
   ```
 
-  The plugin (in the upcoming release; not part of v0.1.0) declares
+  The current plugin manifest (unlike the `v0.1.0` tag) declares
   `profiles.*.apiKey` and `profiles.*.headers.*` under
   `configContracts.secretInputs` in its manifest. A host that supports
   manifest plugin secret inputs owns their materialization at gateway
@@ -114,7 +111,7 @@ This plugin's own attack surface, in particular:
   never the credential value. Neither the host degradation warnings nor
   plugin errors expose resolved or unresolved ref contents. The
   authoritative SecretRef contract is documented in the OpenClaw source
-  repository (see the plugin README for the exact files).
+  repository; see [Profile credentials](docs/configuration.md#profile-credentials).
 - Backend audio responses are bounded and validated on every synthesis
   surface: empty bodies, `text/*` and JSON content types (including duplicate
   or comma-combined `Content-Type` values), and responses over 16 MiB —

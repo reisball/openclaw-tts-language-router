@@ -15,6 +15,7 @@ import { evaluateNpmViewVersionProbe } from "./lib/npm-registry-probe.mjs";
  * registry is unreachable.
  */
 const root = process.cwd();
+const packageJson = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 const hostVersion = "2026.9.1-beta.1";
 const workspace = mkdtempSync(join(tmpdir(), "openclaw-tts-language-router-peer-install-"));
 
@@ -56,9 +57,9 @@ function verifyPeerInstall() {
     throw new Error(`Expected the exact peer host openclaw@${hostVersion}, but ${installedHost.version} was installed.`);
   }
   const installedPlugin = JSON.parse(
-    readFileSync(join(consumer, "node_modules", "openclaw-tts-language-router", "package.json"), "utf8")
+    readFileSync(join(consumer, "node_modules", packageJson.name, "package.json"), "utf8")
   );
-  if (installedPlugin.name !== "openclaw-tts-language-router" || installedPlugin.version !== "0.1.0") {
+  if (installedPlugin.name !== packageJson.name || installedPlugin.version !== packageJson.version) {
     throw new Error("Installed plugin identity does not match the packed plugin.");
   }
 
