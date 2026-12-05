@@ -24,14 +24,11 @@ OpenAI-compatible `/audio/speech` backend.
 
 ### Install from ClawHub
 
-Available once the plugin is published. Replace `<package-spec>` with the
-package name shown on its ClawHub listing:
-
 ```sh
-openclaw plugins install "clawhub:<package-spec>"
+openclaw plugins install clawhub:openclaw-tts-language-router
 ```
 
-Until then, [build from source][install] (npm 10 or later).
+Alternatively, [build from source][install] (npm 10 or later).
 Then follow [Setup][setup] to configure routing and try a reply in German and
 English. For all settings, see [Plugin Configuration][config].
 

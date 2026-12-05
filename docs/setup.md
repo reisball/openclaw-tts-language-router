@@ -6,8 +6,7 @@ OpenAI-compatible `/audio/speech` backend. If it requires credentials, see
 
 ### 1. Build and install
 
-Choose [ClawHub](../README.md#install-from-clawhub) once the package is
-published, or build from source as shown below. Both paths use the same
+Install from [ClawHub](../README.md#install-from-clawhub) or build from source below. Both paths use the same
 configuration in step 2.
 
 #### Build from source
