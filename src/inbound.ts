@@ -10,6 +10,8 @@ const RESPONSE_LANGUAGE_NAMES: Readonly<Record<RouteKey, string>> = {
   de: "German",
   en: "English",
   es: "Spanish",
+  fr: "French",
+  it: "Italian",
   zh: "Chinese",
   "zh-CN": "Simplified Chinese",
   "zh-TW": "Traditional Chinese"

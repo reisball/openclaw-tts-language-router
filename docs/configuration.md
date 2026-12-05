@@ -11,11 +11,16 @@ voice. Each route names a profile and can override its model, voice, or other
 non-secret request parameters. To use different backends, define more than one
 profile and point each route at the desired profile.
 
-Configure `de`, `en`, `es`, `zh`, and `fallback`. The optional `zh-CN` and
-`zh-TW` routes take precedence for those detected locales; otherwise the base
-`zh` route is used. Use the same profile in multiple routes to share an endpoint
-and its credentials. A profile can opt into streaming with `streaming: true`,
-or telephony by declaring the PCM or μ-law format and sample rate.
+Configure `de`, `en`, `es`, and `zh` under `routes`, plus a separate
+`fallback` alongside `routes`. The optional `zh-CN` and `zh-TW` routes take
+precedence for those detected variants; otherwise the base `zh` route is used.
+To give French or Italian a dedicated voice or backend, add an optional `fr`
+or `it` entry under `routes` using the same profile and override fields.
+Detected French or Italian uses `fallback` if its route is absent.
+
+Use the same profile in multiple routes to share an endpoint and its
+credentials. A profile can opt into streaming with `streaming: true`, or
+telephony by declaring the PCM or μ-law format and sample rate.
 
 ## Profile credentials
 
@@ -138,9 +143,11 @@ transcribed text OpenClaw puts there. It does not inspect attachments or use
 speech-to-text language metadata. A confident detection adds a fixed instruction
 for that turn (for example, ‘Reply to the user's current message in German
 (de).’). It does not copy user text or remember a language across turns.
-Ambiguous, short, mixed or unsupported input adds no instruction. A single Han
-character is too short for inbound guidance. Speech routing still uses the
-actual final reply, regardless of whether the agent followed the guidance.
+If detection does not identify a supported language, the hook adds no
+instruction. A single Han character is too short for inbound guidance. French
+and Italian guidance does not require the corresponding speech route. Speech
+routing still uses the actual final reply, regardless of whether the agent
+followed the guidance.
 
 ## Native voice notes (optional)
 
@@ -175,12 +182,15 @@ unaffected.
 
 ## Detection and behavior
 
-Detection is local and deterministic. It ignores Markdown noise, URLs,
-punctuation, emoji, and fenced code for classification; synthesis receives
-the original text. Mixed Simplified/Traditional evidence selects base `zh`.
-A small Han fragment does not override clearly detected German, English, or
-Spanish. Japanese Kana is not treated as Chinese. Short, ambiguous, mixed,
-or unsupported replies use the configured fallback.
+Detection is local and deterministic. The plugin uses ELD's `extrasmall`
+model for German, English, Spanish, French, and Italian, and separate Han
+rules for Chinese. It ignores Markdown noise, URLs, punctuation, emoji, and
+fenced code for classification; synthesis receives the original text. Mixed
+Simplified/Traditional evidence selects base `zh`. A small Han fragment does
+not override a clearly detected Latin-script language. Japanese Kana is not
+treated as Chinese. If a reply is too short, ambiguous, mixed, or unsupported
+and detection cannot identify a supported language, speech uses the configured
+fallback. See [Language detectors](detectors.md) for implementation details.
 
 Audio files request MP3 and voice notes request Opus unless the profile
 specifies another format. Streaming and telephony require explicit profile

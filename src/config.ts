@@ -260,6 +260,8 @@ export function parseRouterConfig(value: unknown): RouterConfig {
     de: parseRoute(routeRecord.de, "routes.de"),
     en: parseRoute(routeRecord.en, "routes.en"),
     es: parseRoute(routeRecord.es, "routes.es"),
+    fr: routeRecord.fr === undefined ? undefined : parseRoute(routeRecord.fr, "routes.fr"),
+    it: routeRecord.it === undefined ? undefined : parseRoute(routeRecord.it, "routes.it"),
     zh: parseRoute(routeRecord.zh, "routes.zh"),
     "zh-CN": routeRecord["zh-CN"] === undefined ? undefined : parseRoute(routeRecord["zh-CN"], "routes.zh-CN"),
     "zh-TW": routeRecord["zh-TW"] === undefined ? undefined : parseRoute(routeRecord["zh-TW"], "routes.zh-TW")

@@ -9,6 +9,14 @@ describe("detectReplyLanguage", () => {
     expect(detectReplyLanguage("Esta es una respuesta clara en español y también es para ti hoy.").language).toBe("es");
   });
 
+  it.each([
+    ["fr", "euh tu peux me dire à quelle heure passe le prochain bus"],
+    ["it", "ho lasciato le chiavi a mara chiamami quando arrivi"]
+  ])("detects %s in voice-note transcripts", (language, text) => {
+    expect(detectReplyLanguage(text).language).toBe(language);
+    expect(detectInboundLanguage(text).language).toBe(language);
+  });
+
   it("detects simplified, traditional, and neutral Han before Latin classification", () => {
     expect(detectReplyLanguage("这是一个清晰的中文回答，今天我们会继续。 ").language).toBe("zh-CN");
     expect(detectReplyLanguage("這是一個清晰的中文回答，今天我們會繼續。 ").language).toBe("zh-TW");

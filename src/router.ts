@@ -65,7 +65,8 @@ function selectRoute(config: RouterConfig, language: RouteKey | undefined): { ro
   if (!language) return { routeLanguage: "fallback", route: config.fallback };
   if (language === "zh-CN") return { routeLanguage: language, route: config.routes["zh-CN"] ?? config.routes.zh! };
   if (language === "zh-TW") return { routeLanguage: language, route: config.routes["zh-TW"] ?? config.routes.zh! };
-  return { routeLanguage: language, route: config.routes[language]! };
+  const route = config.routes[language];
+  return route ? { routeLanguage: language, route } : { routeLanguage: "fallback", route: config.fallback };
 }
 
 function outputFormat(profile: BackendProfile, target: BufferedRequest["target"]): SpeechFormat {

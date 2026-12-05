@@ -1,3 +1,4 @@
+import { eld } from "eld/extrasmall";
 import type { RouteKey } from "./constants.js";
 
 export type DetectionCategory = "han" | "latin" | "ambiguous" | "empty" | "mixed" | "unsupported";
@@ -18,12 +19,6 @@ export interface LanguageDetector {
 
 export const localLanguageDetector: LanguageDetector = {
   detect: (text, context) => context === "inbound" ? detectInboundLanguage(text) : detectReplyLanguage(text)
-};
-
-const WORDS: Readonly<Record<"de" | "en" | "es", ReadonlySet<string>>> = {
-  de: new Set(["der", "die", "das", "und", "ist", "ein", "eine", "mit", "nicht", "für", "auf", "wir", "ich", "sie", "dies", "diese", "diesen", "antwort", "danke", "bitte", "heute", "wird", "zum", "von", "im"]),
-  en: new Set(["the", "and", "is", "are", "this", "that", "with", "for", "you", "your", "we", "our", "a", "an", "to", "of", "in", "on", "it", "will", "can", "please", "thank", "response", "today"]),
-  es: new Set(["el", "la", "los", "las", "y", "es", "una", "un", "con", "para", "que", "por", "en", "de", "esta", "este", "respuesta", "gracias", "por", "favor", "hoy", "como", "también", "más"])
 };
 
 const TRADITIONAL_ONLY = /[體臺灣萬與為國學語龍門風雲聽說讀寫樂還這個們裡後]/gu;
@@ -62,34 +57,30 @@ function detectHan(text: string): DetectionResult | undefined {
   return { language: "zh", confidence: Math.min(0.98, 0.8 + hanCount / 100), category: "han" };
 }
 
-function detectLatin(tokens: string[]): DetectionResult {
-  if (tokens.length < 3) return { confidence: 0, category: tokens.length === 0 ? "empty" : "ambiguous" };
-
-  const scores = (Object.keys(WORDS) as Array<keyof typeof WORDS>).map((language) => ({
-    language,
-    score: tokens.reduce((total, token) => total + (WORDS[language].has(token) ? 1 : 0), 0)
-  })).sort((left, right) => right.score - left.score);
-  const best = scores[0];
-  const second = scores[1];
-  if (!best || !second || best.score < 3) return { confidence: 0, category: "ambiguous" };
-
-  const confidence = best.score / Math.max(tokens.length, 1);
-  if (second.score > 0 && second.score / best.score >= 0.7) return { confidence, category: "mixed" };
-  return { language: best.language, confidence, category: "latin" };
+function detectLatin(text: string): DetectionResult {
+  const count = countMatches(text, LATIN);
+  if (count < 8) return { confidence: 0, category: text ? "ambiguous" : "empty" };
+  const result = eld.detect(text);
+  const language = result.language;
+  if (result.isReliable() && (language === "de" || language === "en" || language === "es" || language === "fr" || language === "it")) {
+    const scores = result.getScores();
+    const confidence = scores[language] ?? 0;
+    // ELD can mark a winner reliable even when the runner-up is nearly tied.
+    if (Object.entries(scores).some(([other, score]) => other !== language && confidence - score < 0.10)) {
+      return { confidence, category: "mixed" };
+    }
+    return { language, confidence, category: "latin" };
+  }
+  return { confidence: 0, category: "ambiguous" };
 }
 
-/**
- * A deliberately bounded local detector. It refuses one- and two-token Latin
- * snippets and near-ties, instead allowing the configured fallback to speak.
- */
 function detectLanguage(text: string, options: DetectionOptions): DetectionResult {
   const normalized = spokenText(text).trim();
   // Japanese combines Kanji with Kana. It is intentionally unsupported in v1,
   // so Kana prevents a Kanji-only Chinese classification.
   if (KANA.test(normalized)) return { confidence: 0, category: "unsupported" };
 
-  const tokens = normalized.toLocaleLowerCase("und").match(/\p{L}+/gu) ?? [];
-  const latin = detectLatin(tokens);
+  const latin = detectLatin(normalized);
   const han = detectHan(normalized);
   if (han) {
     const hanCount = countMatches(normalized, HAN);

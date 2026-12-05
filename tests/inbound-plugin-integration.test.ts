@@ -70,7 +70,7 @@ describe("inbound language plugin hook integration", () => {
     "Hi",
     "中",
     "Dies ist eine klare Anfrage und the English response is clear today.",
-    "Bonjour, ceci est une demande claire et complète pour aujourd'hui.",
+    "これは日本語です。",
     "これは日本語の質問です。漢字とかながあります。"
   ])("does not override short, mixed, unsupported, or Kana-plus-Kanji prompt text", (prompt) => {
     const { hook } = registerInboundPlugin({ inboundLanguage: { enabled: true, agentIds: ["safe-agent"] } });
