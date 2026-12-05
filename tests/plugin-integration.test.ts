@@ -74,9 +74,10 @@ describe("plugin registration integration", () => {
   });
 
   it.each([
-    "danke für die einladung gracias por la invitación",
-    "gracias por la invitación danke für die einladung"
-  ])("uses the voice-note fallback for a short unpunctuated bilingual text: %s", async (text) => {
+    ["danke für die einladung gracias por la invitación", "standard"],
+    ["gracias por la invitación danke für die einladung", "standard"],
+    ["me puedes decir a qué hora sale el tren de la estación", "spanish"]
+  ])("routes an unpunctuated voice note: %s", async (text, voice) => {
     let provider: SpeechProviderPlugin | undefined;
     entry.register({
       registerSpeechProvider: (candidate: SpeechProviderPlugin) => { provider = candidate; },
@@ -102,7 +103,7 @@ describe("plugin registration integration", () => {
         fallback: { profile: "standard" }
       }
     });
-    expect(fetch).toHaveBeenCalledWith(profile.endpoint, expect.objectContaining({ body: expect.stringContaining('"voice":"standard"') }));
+    expect(fetch).toHaveBeenCalledWith(profile.endpoint, expect.objectContaining({ body: expect.stringContaining(`"voice":"${voice}"`) }));
   });
 
   it("satisfies the 2026.9.1-beta.1 plugin SDK surface it is compiled against", async () => {

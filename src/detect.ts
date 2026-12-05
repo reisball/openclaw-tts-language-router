@@ -79,18 +79,28 @@ function detectLatin(text: string, minimumMargin = 0.10): DetectionResult {
 
 function detectLatinMessage(text: string, hasSmallHanFragment: boolean): DetectionResult {
   const latinText = (part: string) => spokenText(part).replace(HAN, " ").trim();
-  const whole = detectLatin(latinText(text), hasSmallHanFragment ? 0.08 : 0.10);
+  const normalized = latinText(text);
+  const whole = detectLatin(normalized, hasSmallHanFragment ? 0.08 : 0.10);
+  const sentences = text.split(/[.!?。！？\r\n]+/u).map(latinText).filter(Boolean);
+  // A close runner-up is not evidence of a language switch if ELD independently
+  // finds the same reliable winner in both halves of a single passage.
+  const closeWinner = whole.category === "mixed" && sentences.length === 1
+    ? detectLatin(normalized, 0).language
+    : undefined;
+  let corroborated = false;
   let segmentLanguage: RouteKey | undefined;
   // ELD scores only a prefix of long inputs. Check independently usable
   // sentences and bounded word windows, including transcripts without punctuation.
-  for (const sentence of text.split(/[.!?。！？\r\n]+/u)) {
-    const words = latinText(sentence).split(/\s+/u);
+  for (const sentence of sentences) {
+    const words = sentence.split(/\s+/u);
     // A short transcript can contain two clauses even without punctuation.
     // Compare the halves only when there are enough words for both.
     if (words.length >= 8 && words.length <= 24) {
       const midpoint = Math.floor(words.length / 2);
-      const first = detectLatin(words.slice(0, midpoint).join(" ")).language;
-      const second = detectLatin(words.slice(midpoint).join(" ")).language;
+      const margin = closeWinner ? 0 : undefined;
+      const first = detectLatin(words.slice(0, midpoint).join(" "), margin).language;
+      const second = detectLatin(words.slice(midpoint).join(" "), margin).language;
+      corroborated = closeWinner !== undefined && first === closeWinner && second === closeWinner;
       if (first && second && first !== second) return { confidence: 0, category: "mixed" };
     }
     for (let offset = 0; offset < words.length; offset += 24) {
@@ -102,7 +112,7 @@ function detectLatinMessage(text: string, hasSmallHanFragment: boolean): Detecti
       segmentLanguage = segment.language;
     }
   }
-  return whole;
+  return corroborated && closeWinner ? { language: closeWinner, confidence: whole.confidence, category: "latin" } : whole;
 }
 
 function detectLanguage(text: string, options: DetectionOptions): DetectionResult {
