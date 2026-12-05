@@ -9,8 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## 0.2.0 (next release)
 
-- Shortened the README and contribution guide, and separated setup and the
-  detailed compatibility matrix.
+- Shortened the README and contribution guide, and moved setup to a separate guide.
 
 - Added verified OpenClaw `2026.11.13` compatibility and a packed-plugin
   install and runtime smoke test. The configuration example uses that host’s

@@ -2,7 +2,7 @@
 
 ## Update
 
-Check the [supported OpenClaw versions](compatibility.md) before
+Check the [supported OpenClaw versions](../README.md#supported-versions) before
 updating the host. This package has no npm or ClawHub release. Update the source
 checkout to the revision you want, then repeat the [build and install
 steps](setup.md#1-build-and-install) with the newly built tarball. Do not rely

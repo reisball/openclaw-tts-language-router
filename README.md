@@ -37,8 +37,7 @@ English. For all settings, see [Plugin Configuration][config].
 - **Supported:** OpenClaw `2026.11.13` or newer (stable).
 - **Tested on:** `2026.11.13`, `2026.12.1`, `2026.12.2`, and `2026.12.3` (Node 24).
 
-Use a Node.js version supported by your OpenClaw host. See the
-[compatibility matrix][compatibility] for legacy hosts and test coverage.
+Use a Node.js version supported by your OpenClaw host.
 
 For updates, troubleshooting, and uninstalling, see [Maintenance][maintenance].
 
@@ -52,7 +51,6 @@ See the [contribution guidelines][contributing].
 
 [setup]: https://github.com/reisball/openclaw-tts-language-router/blob/main/docs/setup.md
 [config]: https://github.com/reisball/openclaw-tts-language-router/blob/main/docs/configuration.md
-[compatibility]: https://github.com/reisball/openclaw-tts-language-router/blob/main/docs/compatibility.md
 [install]: https://github.com/reisball/openclaw-tts-language-router/blob/main/docs/setup.md#1-build-and-install
 [maintenance]: https://github.com/reisball/openclaw-tts-language-router/blob/main/docs/maintenance.md
 [contributing]: https://github.com/reisball/openclaw-tts-language-router/blob/main/CONTRIBUTING.md

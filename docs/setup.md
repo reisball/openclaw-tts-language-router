@@ -1,6 +1,6 @@
 # Setup
 
-You need a [supported OpenClaw host](compatibility.md) and a trusted
+You need a [supported OpenClaw host](../README.md#supported-versions) and a trusted
 OpenAI-compatible `/audio/speech` backend. If it requires credentials, see
 [profile credentials](configuration.md#profile-credentials).
 
