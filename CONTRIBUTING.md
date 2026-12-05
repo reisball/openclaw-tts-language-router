@@ -40,7 +40,7 @@ of the packed plugin on the modern OpenClaw versions in the
 test locally, use Node `>=24.16.0 <25` (matching CI's Node line), then run:
 
 ```sh
-node scripts/verify-modern-host.mjs 2026.12.2
+node scripts/verify-modern-host.mjs 2026.12.3
 ```
 
 ## Project constraints

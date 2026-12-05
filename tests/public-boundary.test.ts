@@ -32,9 +32,9 @@ describe("public 2026.8.x/2026.9.x SDK boundary", () => {
 
     // The OpenClaw plugin API comparator only supports a contiguous range.
     // The independent npm peer range below retains the narrower tested versions.
-    const supportedRange = ">=2026.8.1-beta.2 <=2026.12.2";
+    const supportedRange = ">=2026.8.1-beta.2 <=2026.12.3";
     expect(packageJson.openclaw.compat.pluginApi).toBe(supportedRange);
-    expect(packageJson.peerDependencies.openclaw).toBe(">=2026.8.1-beta.2 <2026.9.0 || 2026.9.1-beta.1 || 2026.11.13 || 2026.12.1-beta.4 || 2026.12.1 || 2026.12.2");
+    expect(packageJson.peerDependencies.openclaw).toBe(">=2026.8.1-beta.2 <2026.9.0 || 2026.9.1-beta.1 || 2026.11.13 || 2026.12.1-beta.4 || 2026.12.1 || 2026.12.2 || 2026.12.3");
     expect(packageJson.openclaw.compat.minGatewayVersion).toBe("2026.8.1-beta.2");
     expect(packageJson.openclaw.build.openclawVersion).toBe("2026.9.1-beta.1");
     expect(packageJson.openclaw.build.pluginSdkVersion).toBe("2026.9.1-beta.1");
@@ -52,7 +52,7 @@ describe("public 2026.8.x/2026.9.x SDK boundary", () => {
     // bounded range therefore cannot admit both the 2026.8.1-beta line and the
     // 2026.9.1-beta.1 host; the union pins the tested 2026.9 prerelease
     // exactly instead of widening to unrelated 2026.9.x prereleases.
-    const admitted = ["2026.8.1-beta.2", "2026.8.1-beta.3", "2026.9.1-beta.1", "2026.11.13", "2026.12.1-beta.4", "2026.12.1", "2026.12.2"];
+    const admitted = ["2026.8.1-beta.2", "2026.8.1-beta.3", "2026.9.1-beta.1", "2026.11.13", "2026.12.1-beta.4", "2026.12.1", "2026.12.2", "2026.12.3"];
     const excluded = [
       "2026.8.1-beta.1",
       "2026.9.0",
@@ -65,7 +65,8 @@ describe("public 2026.8.x/2026.9.x SDK boundary", () => {
       "2026.12.1-beta.3",
       "2026.12.1-beta.5",
       "2026.12.2-beta.1",
-      "2026.12.3",
+      "2026.12.3-beta.1",
+      "2026.12.4",
       "2027.0.0"
     ];
     for (const version of admitted) {

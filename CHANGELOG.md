@@ -23,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- OpenClaw `2026.12.1` and `2026.12.2` stable compatibility, with a separate
+- OpenClaw `2026.12.1`, `2026.12.2`, and `2026.12.3` stable compatibility, with a separate
   packed-plugin install and runtime smoke test for each on Node 24.
 
 - OpenClaw `2026.12.1-beta.4` compatibility, covered by the packed-plugin

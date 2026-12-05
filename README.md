@@ -30,7 +30,7 @@ see [Plugin Configuration][config].
 
 | OpenClaw stable | Node.js required by the host |
 | --- | --- |
-| `2026.12.2`, `2026.12.1`, `2026.11.13` | `>=24.16.0 <25` or `>=26.1.0` |
+| `2026.12.3`, `2026.12.2`, `2026.12.1`, `2026.11.13` | `>=24.16.0 <25` or `>=26.1.0` |
 
 The packed installer, configuration, and runtime registration are tested on
 Node 24 for each version above. See the [full compatibility matrix][compatibility]
