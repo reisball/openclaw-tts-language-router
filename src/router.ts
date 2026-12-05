@@ -7,7 +7,7 @@ import { resolveRouterConfig, routeOverrides } from "./config.js";
 import { validateEndpoint } from "./config.js";
 import type { RouteKey } from "./constants.js";
 import { ROUTER_PROVIDER_ID } from "./constants.js";
-import { detectReplyLanguage } from "./detect.js";
+import { localLanguageDetector, type LanguageDetector } from "./detect.js";
 import { transcodeVoiceNote } from "./transcode.js";
 
 type BufferedRequest = Parameters<SpeechProviderPlugin["synthesize"]>[0];
@@ -22,6 +22,7 @@ export type { FetchLike, FetchResponse };
 
 export interface RouterDependencies {
   fetch: FetchLike;
+  detector?: LanguageDetector;
   debug?: (message: string) => void;
   spawnOpusenc?: Parameters<typeof transcodeVoiceNote>[2];
 }
@@ -115,7 +116,7 @@ function headers(profile: BackendProfile): Record<string, string> {
 export function createLanguageRouterProvider(dependencies: RouterDependencies): SpeechProviderPlugin {
   function resolve(req: BufferedRequest): ResolvedRoute {
     const config = resolveRouterConfig(req.cfg, req.providerConfig);
-    const detection = detectReplyLanguage(req.text);
+    const detection = (dependencies.detector ?? localLanguageDetector).detect(req.text, "reply");
     const selection = selectRoute(config, detection.language);
     const profile = config.profiles[selection.route.profile];
     if (!profile) {
