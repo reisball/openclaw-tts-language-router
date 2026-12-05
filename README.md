@@ -14,8 +14,8 @@ configured OpenAI-compatible speech endpoint.
   configured fallback.
 - **Optional reply-language guidance.** Let selected agents follow the language
   of incoming messages or transcripts.
-- **Optional Telegram voice notes.** Convert backend WAV audio to Ogg/Opus for
-  native voice notes.
+- **Optional [native voice notes][voice-notes].** Convert backend WAV to
+  Ogg/Opus when needed.
 
 ## Getting started
 
@@ -60,3 +60,4 @@ See the [contribution guidelines][contributing] and
 [maintenance]: https://github.com/reisball/openclaw-tts-language-router/blob/main/docs/maintenance.md
 [contributing]: https://github.com/reisball/openclaw-tts-language-router/blob/main/CONTRIBUTING.md
 [security]: https://github.com/reisball/openclaw-tts-language-router/blob/main/SECURITY.md
+[voice-notes]: https://github.com/reisball/openclaw-tts-language-router/blob/main/docs/configuration.md#native-voice-notes-optional
