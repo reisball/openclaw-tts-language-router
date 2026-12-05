@@ -5,9 +5,9 @@
 Check the [supported OpenClaw versions](../README.md#supported-versions) before
 updating the host. This package has no npm or ClawHub release. Update the source
 checkout to the revision you want, then repeat the [build and install
-steps](../README.md#1-build-and-install) with the newly built tarball. Do not rely
+steps](setup.md#1-build-and-install) with the newly built tarball. Do not rely
 on a registry lookup for a locally built artifact. Restart the Gateway if it
-has not restarted, and repeat [runtime verification](../README.md#3-verify-and-try-it).
+has not restarted, and repeat [runtime verification](setup.md#3-verify-and-try-it).
 
 ## Troubleshooting
 

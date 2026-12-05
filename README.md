@@ -1,104 +1,57 @@
 # OpenClaw TTS Language Router
 
-[![CI](https://github.com/reisball/openclaw-tts-language-router/actions/workflows/ci.yml/badge.svg)](https://github.com/reisball/openclaw-tts-language-router/actions/workflows/ci.yml)
+Use different voices or speech backends for different languages in OpenClaw.
+The plugin detects the language of the final reply and sends it to your
+configured OpenAI-compatible speech endpoint.
 
-Use different voices or speech backends for different languages in OpenClaw. The
-plugin detects the language of the final reply and routes it to a configured
-OpenAI-compatible speech endpoint. Unclear or unsupported text uses your fallback.
+[Release notes](CHANGELOG.md) · [Setup][setup] · [Plugin Configuration][config]
 
-## Supported versions
+## Features
 
-This table applies to the **current source**, not the old `v0.1.0` tag.
+- **Per-language voices and backends.** Route German, English, Spanish, and
+  Chinese replies to different voices or endpoints.
+- **Local language detection.** Short, ambiguous, or unsupported text uses your
+  configured fallback.
+- **Optional reply-language guidance.** Let selected agents follow the language
+  of incoming messages or transcripts.
+- **Optional [native voice notes][voice-notes].** Convert backend WAV to
+  Ogg/Opus when needed.
 
-| OpenClaw | Node.js | What is verified |
-| --- | --- | --- |
-| **`2026.12.2` and `2026.12.1` (stable)** | `>=24.16.0 <25` or `>=26.1.0` | Managed install, config validation, and runtime registration on Node 24 for each version |
-| `2026.12.1-beta.4` (prerelease) | `>=24.16.0 <25` or `>=26.1.0` | Managed install, config validation, and runtime registration on Node 24 |
-| **`2026.11.13` (stable)** | `>=24.16.0 <25` or `>=26.1.0` | Managed install, config validation, and runtime registration on Node 24 |
-| `2026.9.1-beta.1` | `>=22.22.3 <23`, `>=24.15.0 <25`, or `>=25.9.0` | Exact npm peer install; also the build and SDK test target |
-| `2026.8.1-beta.2` to `<2026.9.0` (per the npm peer range) | See the exact host's Node requirements | Host integration is verified on `2026.8.1-beta.3`, not across the whole range |
+## Getting started
 
-Other OpenClaw versions are not declared as supported npm peers. The exact
-installation constraints are in [package.json](package.json).
+You need a [supported OpenClaw host](#supported-versions) and a trusted
+OpenAI-compatible `/audio/speech` backend.
 
-## Quickstart
+### Install from ClawHub
 
-You need OpenClaw, npm 10 or newer to build the package, and a trusted
-OpenAI-compatible `/audio/speech` backend. If it requires credentials, see
-[profile credentials](docs/configuration.md#profile-credentials).
-
-### 1. Build and install
-
-The plugin is not on npm or ClawHub. Build a tarball from the GitHub source
-instead of pointing OpenClaw directly at the Git repository.
-
-```bash
-git clone https://github.com/reisball/openclaw-tts-language-router.git
-cd openclaw-tts-language-router
-npm ci
-npm pack
-openclaw plugins install npm-pack:"$PWD/openclaw-tts-language-router-0.1.0.tgz" --force --accept-capabilities
+```sh
+openclaw plugins install clawhub:openclaw-tts-language-router
 ```
 
-Review the source and capabilities first. `--force` confirms the non-ClawHub
-source and also permits replacement if the plugin is already installed.
+Alternatively, [build from source][install] (npm 10 or later).
+Then follow [Setup][setup] to configure routing and try a reply in German and
+English. For all settings, see [Plugin Configuration][config].
 
-### 2. Configure speech routing
+### Supported versions
 
-Merge this example into your existing `openclaw.json`, preserving other entries
-and allowlist items. Replace the example URL, model, and voices with values your
-backend accepts. This example does not enable inbound language guidance.
+- **Supported:** OpenClaw `2026.11.13` or newer (stable).
+- **Tested on:** `2026.11.13`, `2026.12.1`, `2026.12.2`, and `2026.12.3` (Node 24).
 
-```json
-{
-  "plugins": {
-    "allow": ["openclaw-tts-language-router"],
-    "entries": {
-      "openclaw-tts-language-router": {
-        "enabled": true,
-        "config": {
-          "profiles": {
-            "speech": {
-              "kind": "openai-compatible",
-              "endpoint": "https://tts.example.invalid/v1/audio/speech",
-              "model": "tts-model",
-              "voice": "default-voice"
-            }
-          },
-          "routes": {
-            "de": { "profile": "speech", "voice": "german-voice" },
-            "en": { "profile": "speech", "voice": "english-voice" },
-            "es": { "profile": "speech" },
-            "zh": { "profile": "speech" }
-          },
-          "fallback": { "profile": "speech" }
-        }
-      }
-    }
-  },
-  "tts": {
-    "auto": "always",
-    "provider": "tts-language-router"
-  }
-}
-```
+Use a Node.js version supported by your OpenClaw host.
 
-### 3. Verify and try it
+For updates, troubleshooting, and uninstalling, see [Maintenance][maintenance].
 
-Restart the Gateway if the installation has not already restarted it, then run:
+## Contributing
 
-```bash
-openclaw plugins inspect openclaw-tts-language-router --runtime --json
-```
+See the [contribution guidelines][contributing].
 
-Look for the registered `tts-language-router` speech provider. Ask for a
-full sentence in German, then one in English. On a channel that supports reply
-audio, the final replies should use your German and English voices respectively.
+## License
 
-## Documentation
+[MIT](LICENSE).
 
-- [Configuration reference](docs/configuration.md): language routes, credentials,
-  optional inbound guidance, Telegram voice notes, and routing behavior.
-- [Update, uninstall, and troubleshooting](docs/maintenance.md)
-- [Contributing](CONTRIBUTING.md) · [Security reporting](SECURITY.md) · [Releases](https://github.com/reisball/openclaw-tts-language-router/releases)
-- [MIT license](LICENSE)
+[setup]: https://github.com/reisball/openclaw-tts-language-router/blob/main/docs/setup.md
+[config]: https://github.com/reisball/openclaw-tts-language-router/blob/main/docs/configuration.md
+[install]: https://github.com/reisball/openclaw-tts-language-router/blob/main/docs/setup.md#1-build-and-install
+[maintenance]: https://github.com/reisball/openclaw-tts-language-router/blob/main/docs/maintenance.md
+[contributing]: https://github.com/reisball/openclaw-tts-language-router/blob/main/CONTRIBUTING.md
+[voice-notes]: https://github.com/reisball/openclaw-tts-language-router/blob/main/docs/configuration.md#native-voice-notes-optional

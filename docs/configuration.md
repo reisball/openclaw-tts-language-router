@@ -1,6 +1,6 @@
 # Configuration reference
 
-Start with the [speech-only quickstart](../README.md#quickstart). The plugin
+For installation and a first reply, follow [Setup](setup.md). The plugin
 connects to explicitly configured OpenAI-compatible speech endpoints; it does
 not delegate to other OpenClaw speech providers.
 
@@ -142,7 +142,16 @@ Ambiguous, short, mixed or unsupported input adds no instruction. A single Han
 character is too short for inbound guidance. Speech routing still uses the
 actual final reply, regardless of whether the agent followed the guidance.
 
-## Native Telegram voice notes (optional)
+## Native voice notes (optional)
+
+Voice-note delivery depends on the channel. [Matrix][matrix-voice] accepts
+compatible audio such as Ogg/Opus; [WhatsApp][whatsapp-voice] converts audio
+with FFmpeg when needed. The [native Fluxer plugin][fluxer-voice] expects
+16-bit PCM WAV for automatic TTS, not Opus.
+
+[matrix-voice]: https://github.com/openclaw/openclaw/blob/v2026.12.3/extensions/matrix/src/matrix/send.ts#L261-L306
+[whatsapp-voice]: https://github.com/openclaw/openclaw/blob/v2026.12.3/extensions/whatsapp/src/outbound-media-contract.ts#L153-L191
+[fluxer-voice]: https://github.com/reisball/fluxer-for-openclaw/blob/b13059c/docs/setup.md#sending-native-voice-messages
 
 If the backend returns WAV and you need a native Telegram voice message,
 install the system `opus-tools` package and configure the profile:
