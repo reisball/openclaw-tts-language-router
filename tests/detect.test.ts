@@ -23,6 +23,40 @@ describe("detectReplyLanguage", () => {
     expect(detectReplyLanguage("中文回答").language).toBe("zh");
   });
 
+  it("keeps English for a transcript with a short Han place name", () => {
+    const text = "the train will arrive at 北京 station in ten minutes";
+    expect(detectReplyLanguage(text).language).toBe("en");
+    expect(detectInboundLanguage(text).language).toBe("en");
+  });
+
+  it.each(["Max Mustermann", "max mustermann"])("abstains on the short name %s", (text) => {
+    expect(detectReplyLanguage(text).language).toBeUndefined();
+    expect(detectInboundLanguage(text).language).toBeUndefined();
+  });
+
+  it("abstains when consecutive sentences carry clear evidence for different languages", () => {
+    const sentences = ["Danke für die Einladung.", "Gracias por la invitación."];
+    for (const text of [sentences.join(" "), [...sentences].reverse().join(" ")]) {
+      expect(detectReplyLanguage(text).category).toBe("mixed");
+      expect(detectReplyLanguage(text).language).toBeUndefined();
+      expect(detectInboundLanguage(text).category).toBe("mixed");
+      expect(detectInboundLanguage(text).language).toBeUndefined();
+    }
+  });
+
+  it("checks later parts of a long transcript even without punctuation", () => {
+    const passages = [
+      "we will meet at the station and then catch the train to the city center ".repeat(7).trim(),
+      "después vamos a tomar el tren y recorrer el centro de la ciudad ".repeat(7).trim()
+    ];
+    for (const text of [passages.join(" "), [...passages].reverse().join(" ")]) {
+      expect(detectReplyLanguage(text).category).toBe("mixed");
+      expect(detectReplyLanguage(text).language).toBeUndefined();
+      expect(detectInboundLanguage(text).category).toBe("mixed");
+      expect(detectInboundLanguage(text).language).toBeUndefined();
+    }
+  });
+
   it("uses neutral zh for mixed Simplified and Traditional evidence", () => {
     expect(detectReplyLanguage("这是繁體中文和简体中文混合的回答。")).toMatchObject({ language: "zh", category: "han" });
   });

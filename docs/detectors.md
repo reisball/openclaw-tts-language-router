@@ -7,7 +7,9 @@ The default uses the `eld/extrasmall` model from [Efficient Language Detector
 (Apache-2.0) for Latin-script text. Classification runs locally; it does not
 send text to a model provider. The plugin accepts reliable Latin-script
 detections for German, English, Spanish, French, and Italian. The configured
-speech endpoint still receives the original text for synthesis.
+speech endpoint still receives the original text for synthesis. Short Latin
+fragments or messages with conflicting language evidence use the fallback
+voice and do not add inbound language guidance.
 
 The plugin's script rules handle Han separately from ELD: evidence specific
 to one writing system selects `zh-CN` or `zh-TW`; shared or mixed evidence
