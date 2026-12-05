@@ -9,10 +9,52 @@ describe("detectReplyLanguage", () => {
     expect(detectReplyLanguage("Esta es una respuesta clara en español y también es para ti hoy.").language).toBe("es");
   });
 
+  it.each([
+    ["fr", "euh tu peux me dire à quelle heure passe le prochain bus"],
+    ["it", "ho lasciato le chiavi a mara chiamami quando arrivi"]
+  ])("detects %s in voice-note transcripts", (language, text) => {
+    expect(detectReplyLanguage(text).language).toBe(language);
+    expect(detectInboundLanguage(text).language).toBe(language);
+  });
+
   it("detects simplified, traditional, and neutral Han before Latin classification", () => {
     expect(detectReplyLanguage("这是一个清晰的中文回答，今天我们会继续。 ").language).toBe("zh-CN");
     expect(detectReplyLanguage("這是一個清晰的中文回答，今天我們會繼續。 ").language).toBe("zh-TW");
     expect(detectReplyLanguage("中文回答").language).toBe("zh");
+  });
+
+  it("keeps English for a transcript with a short Han place name", () => {
+    const text = "the train will arrive at 北京 station in ten minutes";
+    expect(detectReplyLanguage(text).language).toBe("en");
+    expect(detectInboundLanguage(text).language).toBe("en");
+  });
+
+  it.each(["Max Mustermann", "max mustermann"])("abstains on the short name %s", (text) => {
+    expect(detectReplyLanguage(text).language).toBeUndefined();
+    expect(detectInboundLanguage(text).language).toBeUndefined();
+  });
+
+  it("abstains when consecutive sentences carry clear evidence for different languages", () => {
+    const sentences = ["Danke für die Einladung.", "Gracias por la invitación."];
+    for (const text of [sentences.join(" "), [...sentences].reverse().join(" ")]) {
+      expect(detectReplyLanguage(text).category).toBe("mixed");
+      expect(detectReplyLanguage(text).language).toBeUndefined();
+      expect(detectInboundLanguage(text).category).toBe("mixed");
+      expect(detectInboundLanguage(text).language).toBeUndefined();
+    }
+  });
+
+  it("checks later parts of a long transcript even without punctuation", () => {
+    const passages = [
+      "we will meet at the station and then catch the train to the city center ".repeat(7).trim(),
+      "después vamos a tomar el tren y recorrer el centro de la ciudad ".repeat(7).trim()
+    ];
+    for (const text of [passages.join(" "), [...passages].reverse().join(" ")]) {
+      expect(detectReplyLanguage(text).category).toBe("mixed");
+      expect(detectReplyLanguage(text).language).toBeUndefined();
+      expect(detectInboundLanguage(text).category).toBe("mixed");
+      expect(detectInboundLanguage(text).language).toBeUndefined();
+    }
   });
 
   it("uses neutral zh for mixed Simplified and Traditional evidence", () => {

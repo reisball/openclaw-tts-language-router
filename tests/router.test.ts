@@ -158,6 +158,23 @@ describe("language router speech provider", () => {
     expect(JSON.parse(fetch.mock.calls[1]![1].body as string).model).toBe("base-zh");
   });
 
+  it.each([
+    ["the train will arrive at 北京 station in ten minutes", "public-model"],
+    ["Danke für die Einladung. Gracias por la invitación.", "fallback-model"],
+    ["max mustermann", "fallback-model"]
+  ])("selects the voice-note backend for %s", async (text, expected) => {
+    const fetch = vi.fn<FetchLike>().mockResolvedValue(response("opus"));
+    const router = createTestRouter(fetch);
+    const config = routerConfig({
+      profiles: profiles({ voiceNoteResponseFormat: "opus" }),
+      routes: routes({ zh: { profile: "china" } })
+    });
+
+    await router.synthesize(request(text, config, "voice-note"));
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(JSON.parse(fetch.mock.calls[0]![1].body as string)).toMatchObject({ model: expected, input: text });
+  });
+
   it("uses the explicit fallback for short ambiguous replies and unknown profiles fail clearly", async () => {
     const fetch = vi.fn<FetchLike>().mockResolvedValue(response());
     const router = createTestRouter(fetch);

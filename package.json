@@ -38,7 +38,9 @@
     "node": ">=22.22.3 <23 || >=24.15.0 <25 || >=25.9.0"
   },
   "openclaw": {
-    "extensions": ["./dist/index.js"],
+    "extensions": [
+      "./dist/index.js"
+    ],
     "compat": {
       "pluginApi": ">=2026.8.1-beta.2",
       "minGatewayVersion": "2026.8.1-beta.2"
@@ -77,5 +79,8 @@
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.46.2",
     "vitest": "^4.0.14"
+  },
+  "dependencies": {
+    "eld": "2.1.1"
   }
 }

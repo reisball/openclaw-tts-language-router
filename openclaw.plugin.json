@@ -54,6 +54,8 @@
           "de": {"$ref": "#/$defs/route"},
           "en": {"$ref": "#/$defs/route"},
           "es": {"$ref": "#/$defs/route"},
+          "fr": {"$ref": "#/$defs/route"},
+          "it": {"$ref": "#/$defs/route"},
           "zh": {"$ref": "#/$defs/route"},
           "zh-CN": {"$ref": "#/$defs/route"},
           "zh-TW": {"$ref": "#/$defs/route"}
