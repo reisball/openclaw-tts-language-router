@@ -69,6 +69,10 @@ describe("inbound language plugin hook integration", () => {
   it.each([
     "Hi",
     "max mustermann",
+    "[Audio]\nLionel Messi",
+    "[Audio]\nBob Dylan",
+    "[Audio]\ndanke für die einladung gracias por la invitación",
+    "[Audio]\ngracias por la invitación danke für die einladung",
     "Danke für die Einladung. Gracias por la invitación.",
     "中",
     "Dies ist eine klare Anfrage und the English response is clear today.",

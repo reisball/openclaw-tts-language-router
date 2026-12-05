@@ -85,6 +85,14 @@ function detectLatinMessage(text: string, hasSmallHanFragment: boolean): Detecti
   // sentences and bounded word windows, including transcripts without punctuation.
   for (const sentence of text.split(/[.!?。！？\r\n]+/u)) {
     const words = latinText(sentence).split(/\s+/u);
+    // A short transcript can contain two clauses even without punctuation.
+    // Compare the halves only when there are enough words for both.
+    if (words.length >= 8 && words.length <= 24) {
+      const midpoint = Math.floor(words.length / 2);
+      const first = detectLatin(words.slice(0, midpoint).join(" ")).language;
+      const second = detectLatin(words.slice(midpoint).join(" ")).language;
+      if (first && second && first !== second) return { confidence: 0, category: "mixed" };
+    }
     for (let offset = 0; offset < words.length; offset += 24) {
       const segment = detectLatin(words.slice(offset, offset + 24).join(" "), 0.08);
       if (!segment.language) continue;
@@ -127,5 +135,7 @@ export function detectReplyLanguage(text: string): DetectionResult {
  * the output router intentionally retains its established one-character route.
  */
 export function detectInboundLanguage(text: string): DetectionResult {
-  return detectLanguage(text, { minimumHanCharacters: 2 });
+  // The host's leading audio marker is metadata, not transcript evidence.
+  const transcript = text.replace(/^\s*\[Audio\][\t ]*\r?\n/u, "");
+  return detectLanguage(transcript, { minimumHanCharacters: 2 });
 }

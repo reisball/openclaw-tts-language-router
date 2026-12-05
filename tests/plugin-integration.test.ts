@@ -73,6 +73,38 @@ describe("plugin registration integration", () => {
     expect(`voice${result.fileExtension}`).toBe("voice.opus");
   });
 
+  it.each([
+    "danke für die einladung gracias por la invitación",
+    "gracias por la invitación danke für die einladung"
+  ])("uses the voice-note fallback for a short unpunctuated bilingual text: %s", async (text) => {
+    let provider: SpeechProviderPlugin | undefined;
+    entry.register({
+      registerSpeechProvider: (candidate: SpeechProviderPlugin) => { provider = candidate; },
+      logger: { info: () => {}, warn: () => {}, error: () => {} }
+    } as never);
+    const fetch = vi.fn(async () => new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "audio/opus" } }));
+    vi.stubGlobal("fetch", fetch);
+    const profile = {
+      kind: "openai-compatible",
+      endpoint: "https://speech.example.test/v1/audio/speech",
+      model: "test-model",
+      voiceNoteResponseFormat: "opus"
+    };
+    await provider!.synthesize({
+      text, cfg: {}, target: "voice-note", timeoutMs: 1_000,
+      providerConfig: {
+        profiles: {
+          standard: { ...profile, voice: "standard" },
+          german: { ...profile, voice: "german" },
+          spanish: { ...profile, voice: "spanish" }
+        },
+        routes: { de: { profile: "german" }, es: { profile: "spanish" }, en: { profile: "standard" }, zh: { profile: "standard" } },
+        fallback: { profile: "standard" }
+      }
+    });
+    expect(fetch).toHaveBeenCalledWith(profile.endpoint, expect.objectContaining({ body: expect.stringContaining('"voice":"standard"') }));
+  });
+
   it("satisfies the 2026.9.1-beta.1 plugin SDK surface it is compiled against", async () => {
     // The plugin's whole host contract is compiled from these two public
     // entrypoints; resolving them from the pinned 2026.9.1-beta.1 development
