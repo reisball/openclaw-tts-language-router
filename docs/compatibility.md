@@ -10,5 +10,6 @@ This matrix applies to the source documented here, not the older `v0.1.0` tag. T
 | `2026.9.1-beta.1` | `>=22.22.3 <23`, `>=24.15.0 <25`, or `>=25.9.0` | Exact npm peer install; also the build and SDK test target |
 | `2026.8.1-beta.2` to `<2026.9.0` (per the npm peer range) | See the exact host's Node requirements | Host integration is verified on `2026.8.1-beta.3`, not across the whole range |
 
-Other OpenClaw versions are not declared as supported npm peers. The exact
-installation constraints are in [package.json](../package.json).
+Stable OpenClaw releases from `2026.11.13` are supported. The table lists
+verified versions and previously admitted legacy hosts. See
+[package.json](../package.json) for the npm peer range, including legacy exceptions.

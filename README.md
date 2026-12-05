@@ -34,14 +34,11 @@ English. For all settings, see [Plugin Configuration][config].
 
 ### Supported versions
 
-| OpenClaw stable | Node.js required by the host |
-| --- | --- |
-| `2026.12.3`, `2026.12.2`, `2026.12.1`, `2026.11.13` | `>=24.16.0 <25` or `>=26.1.0` |
+- **Supported:** OpenClaw `2026.11.13` or newer (stable).
+- **Tested on:** `2026.11.13`, `2026.12.1`, `2026.12.2`, and `2026.12.3` (Node 24).
 
-The packed installer, configuration, and runtime registration are tested on
-Node 24 for each version above. See the [full compatibility matrix][compatibility]
-for prereleases, older hosts, and the difference between declared support and
-test coverage.
+Use a Node.js version supported by your OpenClaw host. See the
+[compatibility matrix][compatibility] for legacy hosts and test coverage.
 
 For updates, troubleshooting, and uninstalling, see [Maintenance][maintenance].
 
