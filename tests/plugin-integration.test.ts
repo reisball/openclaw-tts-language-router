@@ -80,6 +80,8 @@ describe("plugin registration integration", () => {
     ["Hola. ¿Me puedes decir a qué hora sale el tren de la estación?", "spanish"],
     ["podes dicirme a que hora sae o tren da estación", "standard"],
     ["Jean-Claude Juncker", "standard"],
+    ["Jean-Claude D’Amours", "standard"],
+    ["Jean-Claude D'Amours", "standard"],
     ["Marie-Claire Dubois", "standard"]
   ])("routes a voice note: %s", async (text, voice) => {
     let provider: SpeechProviderPlugin | undefined;

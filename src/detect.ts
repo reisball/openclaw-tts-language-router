@@ -80,9 +80,9 @@ function detectLatin(text: string, minimumMargin = 0.10): DetectionResult {
 function detectLatinMessage(text: string, hasSmallHanFragment: boolean): DetectionResult {
   const latinText = (part: string) => spokenText(part).replace(HAN, " ").trim();
   const normalized = latinText(text);
-  // Count words before punctuation stripping so a hyphenated name does not
-  // manufacture a third word. ELD still receives its normal cleaned text.
-  if ((text.match(/\p{Script=Latin}[\p{Script=Latin}\p{M}]*(?:[-\u2010\u2011]\p{Script=Latin}[\p{Script=Latin}\p{M}]*)*/gu)?.length ?? 0) < 3) {
+  // Count words before punctuation stripping: internal hyphens and
+  // apostrophes don't create extra words. ELD still receives cleaned text.
+  if ((text.match(/\p{Script=Latin}[\p{Script=Latin}\p{M}]*(?:[-'’\u2010\u2011]\p{Script=Latin}[\p{Script=Latin}\p{M}]*)*/gu)?.length ?? 0) < 3) {
     return { confidence: 0, category: normalized ? "ambiguous" : "empty" };
   }
   const whole = detectLatin(normalized, hasSmallHanFragment ? 0.08 : 0.10);

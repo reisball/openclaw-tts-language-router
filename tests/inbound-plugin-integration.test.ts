@@ -74,6 +74,8 @@ describe("inbound language plugin hook integration", () => {
     "[Audio]\nLionel Messi",
     "[Audio]\nBob Dylan",
     "[Audio]\nJean-Claude Juncker",
+    "[Audio]\nJean-Claude D’Amours",
+    "[Audio]\nJean-Claude D'Amours",
     "[Audio]\nMarie-Claire Dubois",
     "[Audio]\npodes dicirme a que hora sae o tren da estación",
     "[Audio]\ndanke für die einladung gracias por la invitación",
