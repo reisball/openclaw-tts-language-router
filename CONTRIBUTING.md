@@ -10,7 +10,6 @@ Check for duplicates. Use a short, specific title and keep each issue to one top
 | Feature | `enhancement` | Problem, proposed behavior, and acceptance criteria |
 | Docs | `documentation` | Page or section and what needs to change |
 
-Report vulnerabilities privately using the [security policy](SECURITY.md).
 Do not include credentials, private endpoints, or message content in reports.
 
 ## Pull requests

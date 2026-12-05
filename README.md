@@ -47,8 +47,7 @@ For updates, troubleshooting, and uninstalling, see [Maintenance][maintenance].
 
 ## Contributing
 
-See the [contribution guidelines][contributing] and
-[security reporting policy][security].
+See the [contribution guidelines][contributing].
 
 ## License
 
@@ -60,5 +59,4 @@ See the [contribution guidelines][contributing] and
 [install]: https://github.com/reisball/openclaw-tts-language-router/blob/main/docs/setup.md#1-build-and-install
 [maintenance]: https://github.com/reisball/openclaw-tts-language-router/blob/main/docs/maintenance.md
 [contributing]: https://github.com/reisball/openclaw-tts-language-router/blob/main/CONTRIBUTING.md
-[security]: https://github.com/reisball/openclaw-tts-language-router/blob/main/SECURITY.md
 [voice-notes]: https://github.com/reisball/openclaw-tts-language-router/blob/main/docs/configuration.md#native-voice-notes-optional
