@@ -27,7 +27,9 @@ OpenClaw state and validates the marked
 without synthesizing speech. CI also runs `npm run host:stable:smoke` on Node 24 to
 check npm peer resolution, managed install, and runtime registration on OpenClaw
 2026.11.13, and `npm run host:beta4:smoke` runs the same checks against
-OpenClaw 2026.12.1-beta.4. Individual scripts can be run on their own while iterating.
+OpenClaw 2026.12.1-beta.4. CI checks the stable releases 2026.12.1 and
+2026.12.2 individually with `node scripts/verify-modern-host.mjs <version>`.
+Individual scripts can be run on their own while iterating.
 
 ## Ground rules
 
