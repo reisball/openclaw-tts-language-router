@@ -39,6 +39,8 @@ English. For all settings, see [Plugin Configuration][config].
 - **Supported:** OpenClaw `2026.11.13` or newer (stable).
 - **Tested on:** `2026.11.13`, `2026.12.1`, `2026.12.2`, and `2026.12.3` (Node 24).
 
+- **Prereleases:** When a prerelease line is enabled, later previews of that same version are admitted up to stable. This is not a claim that each build was tested. The `2026.12.6` line is admitted from `beta.1`; the packed-plugin smoke test targets `2026.12.6-beta.1`.
+
 Use a Node.js version supported by your OpenClaw host.
 
 For updates, troubleshooting, and uninstalling, see [Maintenance][maintenance].
