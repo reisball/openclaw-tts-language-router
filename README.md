@@ -22,7 +22,8 @@ configured OpenAI-compatible speech endpoint.
 ## Getting started
 
 You need a [supported OpenClaw host](#supported-versions) and a trusted
-OpenAI-compatible `/audio/speech` backend.
+OpenAI-compatible `/audio/speech` backend for speech routing only.
+[Inbound language guidance][inbound] works with your existing TTS provider.
 
 ### Install from ClawHub
 
@@ -61,3 +62,5 @@ See the [contribution guidelines][contributing] and the [detector guide][detecto
 [voice-notes]: https://github.com/reisball/openclaw-tts-language-router/blob/main/docs/configuration.md#native-voice-notes-optional
 [eld]: https://github.com/nitotm/efficient-language-detector-js
 [detectors]: https://github.com/reisball/openclaw-tts-language-router/blob/main/docs/detectors.md
+
+[inbound]: https://github.com/reisball/openclaw-tts-language-router/blob/main/docs/configuration.md#inbound-response-language-guidance

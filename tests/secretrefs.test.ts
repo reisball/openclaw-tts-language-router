@@ -46,6 +46,23 @@ describe("manifest SecretRef contract", () => {
     expect(paths).toHaveLength(2);
   });
 
+  it("accepts inbound-only configuration but rejects incomplete speech routing", async () => {
+    const { validateJsonSchemaValue } = await import("openclaw/plugin-sdk/json-schema-runtime");
+    const manifest = await readManifest();
+    const validate = (value: Record<string, unknown>) =>
+      validateJsonSchemaValue({ schema: manifest.configSchema, value, cache: false }).ok;
+    const inboundOnly = { inboundLanguage: { enabled: true, agentIds: ["voice-agent"] } };
+    expect(validate({})).toBe(true);
+    expect(validate(inboundOnly)).toBe(true);
+    const speech = config({});
+    expect(validate({ ...speech, ...inboundOnly })).toBe(true);
+    for (const field of ["profiles", "routes", "fallback"]) {
+      const partial = { ...speech };
+      delete partial[field];
+      expect(validate(partial), `missing ${field}`).toBe(false);
+    }
+  });
+
   it("cold schema restricts profile endpoints to absolute direct http(s) URLs", async () => {
     const manifest = await readManifest();
     const defs = manifest.configSchema.$defs as Record<string, Record<string, unknown>>;
