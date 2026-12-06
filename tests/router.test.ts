@@ -22,7 +22,6 @@ function profiles(overrides: Record<string, unknown> = {}): Record<string, unkno
       ...overrides
     },
     china: { kind: "openai-compatible", endpoint, model: "cn-model", voice: "cn-voice" },
-    taiwan: { kind: "openai-compatible", endpoint, model: "tw-model", voice: "tw-voice" },
     fallback: { kind: "openai-compatible", endpoint, model: "fallback-model", voice: "fallback-voice" }
   };
 }
@@ -33,8 +32,6 @@ function routes(overrides: Record<string, unknown> = {}): Record<string, unknown
     en: { profile: "default" },
     es: { profile: "default" },
     zh: { profile: "default" },
-    "zh-CN": { profile: "china" },
-    "zh-TW": { profile: "taiwan" },
     ...overrides
   };
 }
@@ -132,25 +129,25 @@ describe("language router speech provider", () => {
     expect(result.audioBuffer).toEqual(Buffer.from("audio"));
   });
 
-  it("maps explicit traditional Chinese locale routes and emits only safe debug metadata", async () => {
+  it("uses the zh route for traditional Chinese and emits only safe debug metadata", async () => {
     const fetch = vi.fn<FetchLike>().mockResolvedValue(response());
     const debug = vi.fn();
     const router = createTestRouter(fetch, debug);
-    const config = routerConfig({ debug: true });
+    const config = routerConfig({ debug: true, routes: routes({ zh: { profile: "china" } }) });
 
     await router.synthesize(request("這是一個清晰的中文回答，今天我們會繼續。", config));
 
     const body = JSON.parse(fetch.mock.calls[0]![1].body as string) as Record<string, unknown>;
-    expect(body.model).toBe("tw-model");
-    expect(debug).toHaveBeenCalledWith(expect.stringContaining("profile=taiwan"));
+    expect(body.model).toBe("cn-model");
+    expect(debug).toHaveBeenCalledWith(expect.stringContaining("profile=china"));
     expect(debug.mock.calls.join(" ")).not.toContain("這是一個");
     expect(debug.mock.calls.join(" ")).not.toContain("test-profile-secret");
   });
 
-  it("uses base zh instead of global fallback when locale-specific routes are absent", async () => {
+  it("uses the same zh route for both Chinese writing systems", async () => {
     const fetch = vi.fn<FetchLike>().mockImplementation(async () => response());
     const router = createTestRouter(fetch);
-    const config = routerConfig({ routes: routes({ "zh-CN": undefined, "zh-TW": undefined, zh: { profile: "default", model: "base-zh" } }) });
+    const config = routerConfig({ routes: routes({ zh: { profile: "default", model: "base-zh" } }) });
 
     await router.synthesize(request("这是一个清晰的中文回答，今天我们会继续。", config));
     expect(JSON.parse(fetch.mock.calls[0]![1].body as string).model).toBe("base-zh");

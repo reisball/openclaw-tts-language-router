@@ -17,10 +17,24 @@ describe("detectReplyLanguage", () => {
     expect(detectInboundLanguage(text).language).toBe(language);
   });
 
-  it("detects simplified, traditional, and neutral Han before Latin classification", () => {
-    expect(detectReplyLanguage("这是一个清晰的中文回答，今天我们会继续。 ").language).toBe("zh-CN");
-    expect(detectReplyLanguage("這是一個清晰的中文回答，今天我們會繼續。 ").language).toBe("zh-TW");
-    expect(detectReplyLanguage("中文回答").language).toBe("zh");
+  it.each([
+    "这是一个清晰的中文回答，今天我们会继续。",
+    "這是一個清晰的中文回答，今天我們會繼續。"
+  ])("returns zh for both reply and transcript: %s", (text) => {
+    expect(detectReplyLanguage(text)).toMatchObject({ language: "zh", category: "eld" });
+    expect(detectInboundLanguage("[Audio]\n" + text)).toMatchObject({ language: "zh", category: "eld" });
+  });
+
+  it.each(["明日の天気を教えてください。", "新宿駅東口", "日本語"])(
+    "does not route Japanese text to zh: %s", (text) => {
+      expect(detectReplyLanguage(text).language).toBeUndefined();
+      expect(detectInboundLanguage(text).language).toBeUndefined();
+    }
+  );
+
+  it("abstains when Chinese and English scores are close", () => {
+    const text = "帮我把明天的会议改到三点 and send the updated meeting invite to the whole team";
+    expect(detectInboundLanguage(text).language).toBeUndefined();
   });
 
   it("keeps English for a transcript with a short Han place name", () => {
@@ -58,12 +72,12 @@ describe("detectReplyLanguage", () => {
   });
 
   it("uses neutral zh for mixed Simplified and Traditional evidence", () => {
-    expect(detectReplyLanguage("这是繁體中文和简体中文混合的回答。")).toMatchObject({ language: "zh", category: "han" });
+    expect(detectReplyLanguage("这是繁體中文和简体中文混合的回答。")).toMatchObject({ language: "zh", category: "eld" });
   });
 
   it("ignores punctuation, emoji, URLs, Markdown, and code fences", () => {
     const text = "## Hello! 👋 This is a clear English response for you. https://example.invalid/x\n```js\nconst ignored = true;\n```";
-    expect(detectReplyLanguage(text)).toMatchObject({ language: "en", category: "latin" });
+    expect(detectReplyLanguage(text)).toMatchObject({ language: "en", category: "eld" });
   });
 
   it("refuses short and mixed Latin snippets", () => {
@@ -81,9 +95,8 @@ describe("detectReplyLanguage", () => {
     expect(detectReplyLanguage("これは日本語の回答です。漢字とかながあります。")).toMatchObject({ category: "unsupported" });
   });
 
-  it("requires more evidence for an inbound Chinese reply instruction without changing output routing", () => {
-    expect(detectReplyLanguage("中").language).toBe("zh");
-    expect(detectInboundLanguage("中")).toMatchObject({ category: "ambiguous" });
-    expect(detectInboundLanguage("你好").language).toBe("zh");
+  it.each(["中", "你好", "中文回答"])("does not force zh on inconclusive input: %s", (text) => {
+    expect(detectReplyLanguage(text).language).toBeUndefined();
+    expect(detectInboundLanguage(text).language).toBeUndefined();
   });
 });

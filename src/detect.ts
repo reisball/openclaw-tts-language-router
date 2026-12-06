@@ -1,16 +1,12 @@
 import { eld } from "eld/extrasmall";
-import type { RouteKey } from "./constants.js";
+import { SUPPORTED_ROUTE_KEYS, type RouteKey } from "./constants.js";
 
-export type DetectionCategory = "han" | "latin" | "ambiguous" | "empty" | "mixed" | "unsupported";
+export type DetectionCategory = "eld" | "ambiguous" | "empty" | "mixed" | "unsupported";
 
 export interface DetectionResult {
   language?: RouteKey;
   confidence: number;
   category: DetectionCategory;
-}
-
-export interface DetectionOptions {
-  minimumHanCharacters?: number;
 }
 
 export interface LanguageDetector {
@@ -21,11 +17,6 @@ export const localLanguageDetector: LanguageDetector = {
   detect: (text, context) => context === "inbound" ? detectInboundLanguage(text) : detectReplyLanguage(text)
 };
 
-const TRADITIONAL_ONLY = /[體臺灣萬與為國學語龍門風雲聽說讀寫樂還這個們裡後]/gu;
-const SIMPLIFIED_ONLY = /[体台湾万与为国学语龙门风云听说读写乐还这个们里后]/gu;
-const HAN = /\p{Script=Han}/gu;
-const KANA = /[\p{Script=Hiragana}\p{Script=Katakana}]/u;
-const LATIN = /\p{Script=Latin}/gu;
 const URL = /https?:\/\/\S+/giu;
 const MARKDOWN_LINK_TARGET = /\]\([^)]*\)/gu;
 const CODE_FENCE = /```[\s\S]*?```/gu;
@@ -42,56 +33,44 @@ function spokenText(text: string): string {
     .replace(/[\p{Extended_Pictographic}\p{P}\p{S}\p{N}_]+/gu, " ");
 }
 
-function countMatches(text: string, expression: RegExp): number {
-  return [...text.matchAll(expression)].length;
-}
-
-function detectHan(text: string): DetectionResult | undefined {
-  const hanCount = [...text.matchAll(HAN)].length;
-  if (hanCount === 0) return undefined;
-
-  const traditionalCount = countMatches(text, TRADITIONAL_ONLY);
-  const simplifiedCount = countMatches(text, SIMPLIFIED_ONLY);
-  // Evidence from both writing systems is intentionally neutral: no regex
-  // ordering can turn mixed Chinese content into a regional assertion.
-  if (traditionalCount > 0 && simplifiedCount > 0) return { language: "zh", confidence: 0.9, category: "han" };
-  if (traditionalCount > 0) return { language: "zh-TW", confidence: 0.99, category: "han" };
-  if (simplifiedCount > 0) return { language: "zh-CN", confidence: 0.99, category: "han" };
-  return { language: "zh", confidence: Math.min(0.98, 0.8 + hanCount / 100), category: "han" };
-}
-
-function detectLatin(text: string, minimumMargin = 0.10): DetectionResult {
-  const count = countMatches(text, LATIN);
-  if (count < 8 || (text.match(/\p{Script=Latin}+/gu)?.length ?? 0) < 3) return { confidence: 0, category: text ? "ambiguous" : "empty" };
+function detectWithEld(text: string, minimumMargin = 0.10): DetectionResult {
+  if (!text) return { confidence: 0, category: "empty" };
   const result = eld.detect(text);
-  const language = result.language;
-  if (result.isReliable() && (language === "de" || language === "en" || language === "es" || language === "fr" || language === "it")) {
+  const language = SUPPORTED_ROUTE_KEYS.find((key) => key === result.language);
+  if (!language) return { confidence: 0, category: result.language && result.isReliable() ? "unsupported" : "ambiguous" };
+  // Word-count safeguards apply to spaced languages, not Chinese.
+  if (language !== "zh" && ((text.match(/\p{L}/gu)?.length ?? 0) < 8 || text.split(/\s+/u).length < 3)) {
+    return { confidence: 0, category: "ambiguous" };
+  }
+  if (result.isReliable()) {
     const scores = result.getScores();
     const confidence = scores[language] ?? 0;
     // ELD can mark a winner reliable even when the runner-up is nearly tied.
     if (Object.entries(scores).some(([other, score]) => other !== language && confidence - score < minimumMargin)) {
       return { confidence, category: "mixed" };
     }
-    return { language, confidence, category: "latin" };
+    return { language, confidence, category: "eld" };
   }
   return { confidence: 0, category: "ambiguous" };
 }
 
-function detectLatinMessage(text: string, hasSmallHanFragment: boolean): DetectionResult {
-  const latinText = (part: string) => spokenText(part).replace(HAN, " ").trim();
-  const normalized = latinText(text);
-  // Count words before punctuation stripping: internal hyphens and
-  // apostrophes don't create extra words. ELD still receives cleaned text.
-  if ((text.match(/\p{Script=Latin}[\p{Script=Latin}\p{M}]*(?:[-'’\u2010\u2011]\p{Script=Latin}[\p{Script=Latin}\p{M}]*)*/gu)?.length ?? 0) < 3) {
-    return { confidence: 0, category: normalized ? "ambiguous" : "empty" };
+function detectLanguage(raw: string): DetectionResult {
+  const text = stripNonSpeech(raw);
+  const clean = (part: string) => spokenText(part).trim();
+  const normalized = clean(text);
+  const whole = detectWithEld(normalized);
+  // Do not count punctuation within names as word boundaries. Chinese
+  // does not require whitespace-delimited words.
+  const enoughWords = (text.match(/\p{L}[\p{L}\p{M}]*(?:[-'’\u2010\u2011]\p{L}[\p{L}\p{M}]*)*/gu)?.length ?? 0) >= 3;
+  if (whole.language && whole.language !== "zh" && !enoughWords) {
+    return { confidence: 0, category: "ambiguous" };
   }
-  const whole = detectLatin(normalized, hasSmallHanFragment ? 0.08 : 0.10);
-  const sentences = text.split(/[.!?。！？\r\n]+/u).map(latinText).filter(Boolean);
+  const sentences = text.split(/[.!?。！？\r\n]+/u).map(clean).filter(Boolean);
   // A short greeting cannot be classified on its own and shouldn't disable
   // corroboration of the only substantial passage.
   const passages = sentences.filter((sentence) => sentence.split(/\s+/u).length >= 3);
   const closeWinner = whole.category === "mixed" && passages.length === 1
-    ? detectLatin(normalized, 0).language
+    ? detectWithEld(normalized, 0).language
     : undefined;
   let corroborated = false;
   let segmentLanguage: RouteKey | undefined;
@@ -105,18 +84,18 @@ function detectLatinMessage(text: string, hasSmallHanFragment: boolean): Detecti
       const midpoint = Math.floor(words.length / 2);
       const firstText = words.slice(0, midpoint).join(" ");
       const secondText = words.slice(midpoint).join(" ");
-      const first = detectLatin(firstText).language;
-      const second = detectLatin(secondText).language;
+      const first = detectWithEld(firstText).language;
+      const second = detectWithEld(secondText).language;
       if (first && second && first !== second) return { confidence: 0, category: "mixed" };
       // Agreement at zero margin isn't enough: one half must independently
       // clear the normal margin so two weak matches cannot force a route.
       if (closeWinner !== undefined && (first === closeWinner || second === closeWinner)) {
-        corroborated = (first ?? detectLatin(firstText, 0).language) === closeWinner
-          && (second ?? detectLatin(secondText, 0).language) === closeWinner;
+        corroborated = (first ?? detectWithEld(firstText, 0).language) === closeWinner
+          && (second ?? detectWithEld(secondText, 0).language) === closeWinner;
       }
     }
     for (let offset = 0; offset < words.length; offset += 24) {
-      const segment = detectLatin(words.slice(offset, offset + 24).join(" "), 0.08);
+      const segment = detectWithEld(words.slice(offset, offset + 24).join(" "), 0.08);
       if (!segment.language) continue;
       if (segmentLanguage && segment.language !== segmentLanguage) {
         return { confidence: 0, category: "mixed" };
@@ -124,40 +103,17 @@ function detectLatinMessage(text: string, hasSmallHanFragment: boolean): Detecti
       segmentLanguage = segment.language;
     }
   }
-  return corroborated && closeWinner ? { language: closeWinner, confidence: whole.confidence, category: "latin" } : whole;
-}
-
-function detectLanguage(text: string, options: DetectionOptions): DetectionResult {
-  const raw = stripNonSpeech(text);
-  const normalized = spokenText(raw).trim();
-  // Japanese combines Kanji with Kana. It is intentionally unsupported in v1,
-  // so Kana prevents a Kanji-only Chinese classification.
-  if (KANA.test(normalized)) return { confidence: 0, category: "unsupported" };
-
-  const hanCount = countMatches(normalized, HAN);
-  const latinCount = countMatches(normalized, LATIN);
-  // A short Han fragment is not evidence that a mostly Latin-script message
-  // is Chinese, even when the Latin detector itself abstains.
-  if (hanCount === 0 || hanCount / (hanCount + latinCount) <= 0.1) {
-    return detectLatinMessage(raw, hanCount > 0);
-  }
-
-  if (hanCount < (options.minimumHanCharacters ?? 1)) return { confidence: 0, category: "ambiguous" };
-  return detectHan(normalized) ?? { confidence: 0, category: "ambiguous" };
+  return corroborated && closeWinner && (closeWinner === "zh" || enoughWords) ? { language: closeWinner, confidence: whole.confidence, category: "eld" } : whole;
 }
 
 /** Detects final assistant-reply text for output TTS routing. */
 export function detectReplyLanguage(text: string): DetectionResult {
-  return detectLanguage(text, { minimumHanCharacters: 1 });
+  return detectLanguage(text);
 }
 
-/**
- * Detects the current inbound prompt for response-language guidance. A single
- * Han character is too little evidence for a model-control instruction, while
- * the output router intentionally retains its established one-character route.
- */
+/** Detects the current inbound prompt for response-language guidance. */
 export function detectInboundLanguage(text: string): DetectionResult {
   // The host's leading audio marker is metadata, not transcript evidence.
   const transcript = text.replace(/^\s*\[Audio\][\t ]*\r?\n/u, "");
-  return detectLanguage(transcript, { minimumHanCharacters: 2 });
+  return detectLanguage(transcript);
 }
