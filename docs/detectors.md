@@ -49,7 +49,8 @@ request expose the needed context before attempting an adapter; do not infer
 agent identity from the text. Keep the local detector as the default.
 
 Send only the needed text as evidence and ask a typed `choice` question with
-supported language codes and an explicit `unclear` option. Use `zh` for Chinese. Treat `unclear`, an invalid or weak result, and model unavailability
+supported language codes and an explicit `unclear` option. Use `zh` for Chinese.
+Treat `unclear`, an invalid or weak result, and model unavailability
 or timeout as no confident classification; normal speech fallback and no
 inbound guidance are preferable to guessing. Propagate cancellation instead
 of starting more work. Start with a local provider and compare wrong-voice

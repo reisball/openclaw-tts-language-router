@@ -19,6 +19,5 @@ describe("inbound-language configuration", () => {
 
   it("builds instructions exclusively from fixed language names and codes", () => {
     expect(responseLanguageInstruction("zh")).toBe("Reply to the user's current message in Chinese (zh).");
-    expect(responseLanguageInstruction("zh")).toBe("Reply to the user's current message in Chinese (zh).");
   });
 });
