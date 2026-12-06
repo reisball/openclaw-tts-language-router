@@ -83,7 +83,7 @@ try {
     hooks: { allowConversationAccess: true, allowPromptModification: true },
     config: { inboundLanguage: { enabled: true, agentIds: ["voice-agent"] } }
   };
-  writeConfig();
+  writeFileSync(paths.config, JSON.stringify(installed), { mode: 0o600 });
   validate();
   verifyRuntime(["before_prompt_build"]);
   assert.equal(JSON.parse(readFileSync(paths.config, "utf8")).tts.provider, "openai");
