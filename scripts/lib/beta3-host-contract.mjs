@@ -542,7 +542,10 @@ export function assertPackedManifest(manifest) {
   assert.equal(manifest.uiHints?.["profiles.*.apiKey"]?.sensitive, true);
   assert.equal(manifest.uiHints?.["profiles.*.headers.*"]?.sensitive, true);
   assert.equal(manifest.configSchema?.additionalProperties, false);
-  assert.deepEqual(manifest.configSchema?.required, ["profiles", "routes", "fallback"]);
+  const speechFields = ["profiles", "routes", "fallback"];
+  assert.equal(manifest.configSchema?.required, undefined, "Speech routing must not be required for inbound-only use.");
+  assert.deepEqual(manifest.configSchema?.if, { anyOf: speechFields.map((field) => ({ required: [field] })) }, "Packed speech routing condition drifted.");
+  assert.deepEqual(manifest.configSchema?.then, { required: speechFields }, "Packed speech routing requirements drifted.");
 }
 
 export function assertColdInventory(report, expectedPluginRoot) {

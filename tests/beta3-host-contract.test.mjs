@@ -41,7 +41,8 @@ function manifest() {
     },
     configSchema: {
       additionalProperties: false,
-      required: ["profiles", "routes", "fallback"]
+      if: { anyOf: [{ required: ["profiles"] }, { required: ["routes"] }, { required: ["fallback"] }] },
+      then: { required: ["profiles", "routes", "fallback"] }
     }
   };
 }
@@ -170,6 +171,15 @@ describe("exact beta.3 host-contract smoke assertions", () => {
     const secretDrift = manifest();
     secretDrift.configContracts.secretInputs.paths.pop();
     expect(() => assertPackedManifest(secretDrift)).toThrow(/SecretRef/);
+    const schemaDrift = manifest();
+    delete schemaDrift.configSchema.if;
+    expect(() => assertPackedManifest(schemaDrift)).toThrow(/speech routing condition/);
+    const requiredDrift = manifest();
+    requiredDrift.configSchema.required = ["profiles", "routes", "fallback"];
+    expect(() => assertPackedManifest(requiredDrift)).toThrow(/inbound-only/);
+    const partialDrift = manifest();
+    partialDrift.configSchema.then.required.pop();
+    expect(() => assertPackedManifest(partialDrift)).toThrow(/speech routing requirements/);
   });
 
   it("requires persisted cold discovery from the managed packed artifact", () => {

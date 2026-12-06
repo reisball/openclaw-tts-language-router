@@ -133,6 +133,27 @@ beta hosts, use `allowPromptInjection` in place of
 
 ## Inbound response-language guidance
 
+This mode does not need speech routing. Keep your existing `tts` settings
+and omit `profiles`, `routes`, and `fallback` from the plugin config:
+
+```json
+{
+  "plugins": {
+    "entries": {
+      "openclaw-tts-language-router": {
+        "enabled": true,
+        "hooks": { "allowConversationAccess": true, "allowPromptModification": true },
+        "config": {
+          "inboundLanguage": { "enabled": true, "agentIds": ["main"] }
+        }
+      }
+    }
+  }
+}
+```
+
+Replace `main` with the agent you want to test.
+
 Keep this off if you only want voice routing. To enable it, set
 `inboundLanguage.enabled: true`, provide a non-empty `agentIds` allowlist, and
 allow conversation access and prompt modification for the plugin. Only a

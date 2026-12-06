@@ -38,7 +38,14 @@
   "configSchema": {
     "type": "object",
     "additionalProperties": false,
-    "required": ["profiles", "routes", "fallback"],
+    "if": {
+      "anyOf": [
+        {"required": ["profiles"]},
+        {"required": ["routes"]},
+        {"required": ["fallback"]}
+      ]
+    },
+    "then": {"required": ["profiles", "routes", "fallback"]},
     "properties": {
       "profiles": {
         "type": "object",

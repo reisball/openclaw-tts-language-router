@@ -76,6 +76,18 @@ try {
   writeFileSync(paths.config, JSON.stringify(installed), { mode: 0o600 });
   validate();
   verifyRuntime([]);
+  // The host's own TTS provider stays selected in inbound-only mode.
+  installed.tts = { ...installed.tts, provider: "openai" };
+  installed.plugins.entries[PLUGIN_ID] = {
+    enabled: true,
+    hooks: { allowConversationAccess: true, allowPromptModification: true },
+    config: { inboundLanguage: { enabled: true, agentIds: ["voice-agent"] } }
+  };
+  writeFileSync(paths.config, JSON.stringify(installed), { mode: 0o600 });
+  validate();
+  verifyRuntime(["before_prompt_build"]);
+  assert.equal(JSON.parse(readFileSync(paths.config, "utf8")).tts.provider, "openai");
+
   console.log(`Verified ${packed.filename} with npm and OpenClaw ${version}: managed install, configuration, speech provider and optional hook.`);
 } finally {
   rmSync(workspace, { recursive: true, force: true });
