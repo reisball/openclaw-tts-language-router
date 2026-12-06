@@ -12,9 +12,7 @@ const RESPONSE_LANGUAGE_NAMES: Readonly<Record<RouteKey, string>> = {
   es: "Spanish",
   fr: "French",
   it: "Italian",
-  zh: "Chinese",
-  "zh-CN": "Simplified Chinese",
-  "zh-TW": "Traditional Chinese"
+  zh: "Chinese"
 };
 
 const RESPONSE_LANGUAGE_TEMPLATE = "Reply to the user's current message in {languageName} ({languageCode}).";

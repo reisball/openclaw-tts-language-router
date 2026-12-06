@@ -4,20 +4,11 @@
 
 The default uses the `eld/extrasmall` model from [Efficient Language Detector
 (ELD)](https://github.com/nitotm/efficient-language-detector-js) by Nito T.M.
-(Apache-2.0) for Latin-script text. Classification runs locally; it does not
-send text to a model provider. The plugin accepts reliable Latin-script
-detections for German, English, Spanish, French, and Italian. The configured
-speech endpoint still receives the original text for synthesis. Short Latin
-fragments or messages with conflicting language evidence use the fallback
-voice and do not add inbound language guidance.
-
-The plugin's script rules handle Han separately from ELD: evidence specific
-to one writing system selects `zh-CN` or `zh-TW`; shared or mixed evidence
-selects `zh`. Kana prevents a Japanese passage from being routed as Chinese,
-and a small Han fragment does not override a clear Latin-script detection.
-The reply detector can route a single Han character; inbound guidance requires
-at least two when classifying text as Chinese. See the [configuration
-reference](configuration.md#profiles-and-routes) for route fallback behavior.
+(Apache-2.0) for all supported languages. Classification is local. The plugin
+accepts reliable detections for German, English, Spanish, French, Italian,
+and Chinese (`zh`). Unclear or conflicting results use the fallback voice
+and do not add inbound language guidance. The speech endpoint still receives
+the original text for synthesis.
 
 ## Inject a detector in source or tests
 
@@ -58,9 +49,8 @@ request expose the needed context before attempting an adapter; do not infer
 agent identity from the text. Keep the local detector as the default.
 
 Send only the needed text as evidence and ask a typed `choice` question with
-supported language codes and an explicit `unclear` option. Preserve the local
-Han and Kana rules rather than asking the model to infer Chinese script
-variants. Treat `unclear`, an invalid or weak result, and model unavailability
+supported language codes and an explicit `unclear` option. Use `zh` for Chinese.
+Treat `unclear`, an invalid or weak result, and model unavailability
 or timeout as no confident classification; normal speech fallback and no
 inbound guidance are preferable to guessing. Propagate cancellation instead
 of starting more work. Start with a local provider and compare wrong-voice

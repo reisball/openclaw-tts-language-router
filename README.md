@@ -12,7 +12,7 @@ configured OpenAI-compatible speech endpoint.
   Chinese replies to different voices or endpoints; optionally add French and
   Italian voices.
 - **Local language detection.** Uses [Efficient Language Detector][eld] (ELD)
-  for Latin-script text and separate rules for Chinese script variants. When no
+  for all supported languages, including Chinese (`zh`). When no
   supported language is identified, speech uses your configured fallback.
 - **Optional reply-language guidance.** Let selected agents follow the language
   of incoming messages or transcripts.

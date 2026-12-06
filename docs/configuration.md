@@ -12,8 +12,7 @@ non-secret request parameters. To use different backends, define more than one
 profile and point each route at the desired profile.
 
 Configure `de`, `en`, `es`, and `zh` under `routes`, plus a separate
-`fallback` alongside `routes`. The optional `zh-CN` and `zh-TW` routes take
-precedence for those detected variants; otherwise the base `zh` route is used.
+`fallback` alongside `routes`. Chinese uses the single `zh` route.
 To give French or Italian a dedicated voice or backend, add an optional `fr`
 or `it` entry under `routes` using the same profile and override fields.
 Detected French or Italian uses `fallback` if its route is absent.
@@ -32,7 +31,7 @@ See [OpenClaw secrets](https://docs.openclaw.ai/gateway/secrets) for setup.
 
 ## Complete configuration example
 
-This example adds environment-backed secrets, a Traditional Chinese voice,
+This example adds environment-backed secrets, a Chinese voice,
 streaming, and inbound guidance to the quickstart. Replace all placeholder
 values and provide the environment variables to the Gateway. On older supported
 beta hosts, use `allowPromptInjection` in place of
@@ -110,10 +109,6 @@ beta hosts, use `allowPromptInjection` in place of
             "zh": {
               "profile": "multilingual",
               "voice": "zh-narrator"
-            },
-            "zh-TW": {
-              "profile": "multilingual",
-              "voice": "zh-tw-narrator"
             }
           },
           "fallback": {
@@ -165,7 +160,7 @@ speech-to-text language metadata. A confident detection adds a fixed instruction
 for that turn (for example, ‘Reply to the user's current message in German
 (de).’). It does not copy user text or remember a language across turns.
 If detection does not identify a supported language, the hook adds no
-instruction. A single Han character is too short for inbound guidance. French
+instruction. French
 and Italian guidance does not require the corresponding speech route. Speech
 routing still uses the actual final reply, regardless of whether the agent
 followed the guidance.
@@ -203,15 +198,11 @@ unaffected.
 
 ## Detection and behavior
 
-Detection is local and deterministic. The plugin uses ELD's `extrasmall`
-model for German, English, Spanish, French, and Italian, and separate Han
-rules for Chinese. It ignores Markdown noise, URLs, punctuation, emoji, and
-fenced code for classification; synthesis receives the original text. Mixed
-Simplified/Traditional evidence selects base `zh`. A small Han fragment does
-not override a clearly detected Latin-script language. Japanese Kana is not
-treated as Chinese. If a reply is too short, ambiguous, mixed, or unsupported
-and detection cannot identify a supported language, speech uses the configured
-fallback. See [Language detectors](detectors.md) for implementation details.
+Detection is local and deterministic. ELD's `extrasmall` model detects
+German, English, Spanish, French, Italian, and Chinese (`zh`). It ignores
+Markdown noise, URLs, punctuation, emoji, and fenced code for classification.
+Synthesis receives the original text. Unclear, mixed, and unsupported text
+uses the configured fallback. See [Language detectors](detectors.md) for details.
 
 Audio files request MP3 and voice notes request Opus unless the profile
 specifies another format. Streaming and telephony require explicit profile

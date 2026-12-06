@@ -93,7 +93,7 @@ export function assertDocumentedConfig(config) {
     enabled: true,
     agentIds: ["support-agent"]
   }, "Documented inbound-language config drifted.");
-  assert.deepEqual(Object.keys(pluginConfig.routes ?? {}).sort(), ["de", "en", "es", "zh", "zh-TW"].sort());
+  assert.deepEqual(Object.keys(pluginConfig.routes ?? {}).sort(), ["de", "en", "es", "zh"].sort());
   assert.deepEqual(pluginConfig.fallback, { profile: "multilingual" });
 
   const profile = pluginConfig.profiles?.multilingual;

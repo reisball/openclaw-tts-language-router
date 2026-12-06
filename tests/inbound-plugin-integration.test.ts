@@ -49,7 +49,7 @@ describe("inbound language plugin hook integration", () => {
     ["es-agent", "Esta es una solicitud clara en español y también es para ti hoy.", "Reply to the user's current message in Spanish (es)."],
     ["es-agent", "[Audio]\nme puedes decir a qué hora sale el tren de la estación", "Reply to the user's current message in Spanish (es)."],
     ["es-agent", "[Audio]\nHola. ¿Me puedes decir a qué hora sale el tren de la estación?", "Reply to the user's current message in Spanish (es)."],
-    ["zh-agent", "这是一个清晰的中文请求，今天我们会继续。", "Reply to the user's current message in Simplified Chinese (zh-CN)."]
+    ["zh-agent", "这是一个清晰的中文请求，今天我们会继续。", "Reply to the user's current message in Chinese (zh)."]
   ])("uses only the current public prompt to produce the exact %s turn instruction", (agentId, prompt, expectedInstruction) => {
     const { hook } = registerInboundPlugin(selectedAgents);
 
