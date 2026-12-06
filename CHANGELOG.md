@@ -2,7 +2,7 @@
 
 ## 0.2.0
 
-- Chinese now uses ELD, too. Replace existing `zh-CN` or `zh-TW` routes with a single `zh` route before upgrading.
+- ELD detects all supported languages, including Chinese (`zh`).
 - Install from ClawHub or [build from source](https://github.com/reisball/openclaw-tts-language-router/blob/main/docs/setup.md#1-build-and-install).
 - Supports OpenClaw 2026.11.13 and newer (stable).
 - Use OpenClaw SecretRefs for backend API keys and headers.

@@ -13,7 +13,8 @@ configured OpenAI-compatible speech endpoint.
   Italian voices.
 - **Local language detection.** Uses [Efficient Language Detector][eld] (ELD)
   for all supported languages, including Chinese (`zh`). When no
-  supported language is identified, speech uses your configured fallback.
+  supported language is identified, speech uses your configured fallback. Thanks
+  to Nito T.M. and the ELD contributors.
 - **Optional reply-language guidance.** Let selected agents follow the language
   of incoming messages or transcripts.
 - **Optional [native voice notes][voice-notes].** Convert backend WAV to
