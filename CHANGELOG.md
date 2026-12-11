@@ -3,6 +3,7 @@
 ## 0.2.0
 
 - ELD detects all supported languages, including Chinese (`zh`).
+- Optional lid-lite-608 detection with a separate one-time model download.
 - Install from ClawHub or [build from source](https://github.com/reisball/openclaw-tts-language-router/blob/main/docs/setup.md#1-build-and-install).
 - Supports OpenClaw 2026.11.13 and newer (stable).
 - Use OpenClaw SecretRefs for backend API keys and headers.

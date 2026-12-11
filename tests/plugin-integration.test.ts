@@ -42,7 +42,7 @@ describe("plugin registration integration", () => {
   it("registers the real provider and routes a request through an in-process fetch transport", async () => {
     let provider: SpeechProviderPlugin | undefined;
     const registerSpeechProvider = vi.fn((candidate: SpeechProviderPlugin) => { provider = candidate; });
-    entry.register({ registerSpeechProvider, logger: { info: () => {}, warn: () => {}, error: () => {} } } as never);
+    entry.register({ registerCli: () => {}, registerSpeechProvider, logger: { info: () => {}, warn: () => {}, error: () => {} } } as never);
     const fetch = vi.fn(async () => new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { "content-type": "audio/opus" } }));
     vi.stubGlobal("fetch", fetch);
 
@@ -86,6 +86,7 @@ describe("plugin registration integration", () => {
   ])("routes a voice note: %s", async (text, voice) => {
     let provider: SpeechProviderPlugin | undefined;
     entry.register({
+      registerCli: () => {},
       registerSpeechProvider: (candidate: SpeechProviderPlugin) => { provider = candidate; },
       logger: { info: () => {}, warn: () => {}, error: () => {} }
     } as never);
@@ -138,7 +139,7 @@ describe("plugin registration integration", () => {
 describe("real backend transport policy", () => {
   function registeredProvider(): SpeechProviderPlugin {
     let provider: SpeechProviderPlugin | undefined;
-    entry.register({ registerSpeechProvider: (candidate: SpeechProviderPlugin) => { provider = candidate; }, logger: { info: () => {}, warn: () => {}, error: () => {} } } as never);
+    entry.register({ registerCli: () => {}, registerSpeechProvider: (candidate: SpeechProviderPlugin) => { provider = candidate; }, logger: { info: () => {}, warn: () => {}, error: () => {} } } as never);
     return provider!;
   }
 

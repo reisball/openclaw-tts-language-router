@@ -38,6 +38,7 @@ try {
   writeConfig();
   cli("plugins", "install", `npm-pack:${artifact}`, "--force", "--accept-capabilities");
 
+  assert.match(cli("tts-language-router", "download-model", "--help"), /Download and verify the optional lid-lite-608 model/u);
   const validate = () => assert.equal(JSON.parse(cli("config", "validate", "--json")).valid, true);
   validate();
   const inspect = (...args) => JSON.parse(cli("plugins", "inspect", PLUGIN_ID, "--json", ...args));
@@ -81,7 +82,7 @@ try {
   installed.plugins.entries[PLUGIN_ID] = {
     enabled: true,
     hooks: { allowConversationAccess: true, allowPromptModification: true },
-    config: { inboundLanguage: { enabled: true, agentIds: ["voice-agent"] } }
+    config: { languageDetector: "lid-lite-608", inboundLanguage: { enabled: true, agentIds: ["voice-agent"] } }
   };
   writeFileSync(paths.config, JSON.stringify(installed), { mode: 0o600 });
   validate();

@@ -19,6 +19,7 @@ function registerInboundPlugin(pluginConfig: Record<string, unknown> | undefined
   });
 
   entry.register({
+      registerCli: () => {},
     pluginConfig,
     registerSpeechProvider,
     on,

@@ -4,6 +4,22 @@ For installation and a first reply, follow [Setup](setup.md). The plugin
 connects to explicitly configured OpenAI-compatible speech endpoints; it does
 not delegate to other OpenClaw speech providers.
 
+## Language detector
+
+ELD is the default and needs no model download. To use
+[lid-lite-608](https://huggingface.co/olaverse/lid-lite-608) by Olaverse Labs
+instead, run this once using the same OpenClaw profile and OS user as the Gateway:
+
+```sh
+openclaw tts-language-router download-model
+```
+
+Set `plugins.entries.openclaw-tts-language-router.config.languageDetector`
+to `"lid-lite-608"` and restart the Gateway. The command downloads and verifies
+the 37 MB model; language detection then runs locally without Python or network
+access. If the model is missing, the result stays unclear. To switch back,
+remove the setting or set it to `"eld"`. The supported route codes do not change.
+
 ## Profiles and routes
 
 Each profile sets the complete `/audio/speech` URL and its default model and
