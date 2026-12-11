@@ -11,11 +11,9 @@ configured OpenAI-compatible speech endpoint.
 - **Per-language voices and backends.** Route German, English, Spanish, and
   Chinese replies to different voices or endpoints; optionally add French and
   Italian voices.
-- **Local language detection.** Defaults to [Efficient Language Detector][eld] (ELD)
-  for all supported languages, including Chinese (`zh`). When no
-  supported language is identified, speech uses your configured fallback. Thanks
-  to Nito T.M. and the ELD contributors. An [optional lid-lite-608 detector][lid-lite]
-  is available as a separate model download.
+- **Local language detection.** Runs on your machine for all supported
+  languages, including Chinese (`zh`). If no supported language is identified,
+  speech uses your configured fallback.
 - **Optional reply-language guidance.** Let selected agents follow the language
   of incoming messages or transcripts.
 - **Optional [native voice notes][voice-notes].** Convert backend WAV to
@@ -52,6 +50,13 @@ For updates, troubleshooting, and uninstalling, see [Maintenance][maintenance].
 
 See the [contribution guidelines][contributing] and the [detector guide][detectors].
 
+## Acknowledgments
+
+- [Efficient Language Detector (ELD)][eld] is the default and needs no model
+  download. Thanks to Nito T.M. and the ELD contributors.
+- [lid-lite-608][lid-lite] is an optional detector with a one-time model
+  download. Thanks to Olaverse Labs. See [how to enable it][lid-lite-setup].
+
 ## License
 
 [MIT](LICENSE).
@@ -67,4 +72,5 @@ See the [contribution guidelines][contributing] and the [detector guide][detecto
 
 [inbound]: https://github.com/reisball/openclaw-tts-language-router/blob/main/docs/configuration.md#inbound-response-language-guidance
 
-[lid-lite]: https://github.com/reisball/openclaw-tts-language-router/blob/main/docs/configuration.md#language-detector
+[lid-lite]: https://huggingface.co/olaverse/lid-lite-608
+[lid-lite-setup]: https://github.com/reisball/openclaw-tts-language-router/blob/main/docs/configuration.md#language-detector
