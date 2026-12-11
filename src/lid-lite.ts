@@ -25,14 +25,20 @@ function verify(bytes: Uint8Array): void {
   }
 }
 
+class InvalidCachedModel extends Error {}
+
 async function readModel(file: string): Promise<ArrayBuffer> {
   const handle = await open(file, "r");
   try {
-    if ((await handle.stat()).size !== MODEL_SIZE) throw new Error("Unexpected lid-lite-608 model size.");
+    if ((await handle.stat()).size !== MODEL_SIZE) throw new InvalidCachedModel(`Unexpected lid-lite-608 model size: ${file}`);
     const bytes = new Uint8Array(MODEL_SIZE);
     const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0);
-    if (bytesRead !== MODEL_SIZE) throw new Error("Incomplete lid-lite-608 model.");
-    verify(bytes);
+    if (bytesRead !== MODEL_SIZE) throw new InvalidCachedModel(`Incomplete lid-lite-608 model: ${file}`);
+    try {
+      verify(bytes);
+    } catch (error) {
+      throw new InvalidCachedModel(`Invalid lid-lite-608 model: ${file}`, { cause: error });
+    }
     return bytes.buffer;
   } finally {
     await handle.close();
@@ -45,7 +51,7 @@ export async function downloadLidLite(stateDir: string, fetchModel: typeof fetch
     await readModel(file);
     return;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    if (!(error instanceof InvalidCachedModel) && (error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
 
   const response = await fetchModel(MODEL_URL, { signal: AbortSignal.timeout(120_000) });
@@ -100,7 +106,7 @@ export function classifyLidLite(
   if (!Number.isFinite(score) || confidence < 0.7) return { confidence: 0, category: "ambiguous" };
   const language = LID_LABELS.get(label.replace(/^__label__/u, ""));
   if (!language) return { confidence, category: "unsupported" };
-  if (language === "zh" ? (text.match(/\p{L}/gu)?.length ?? 0) < 3 : text.split(/\s+/u).length < 3) {
+  if (language === "zh" ? (text.match(/\p{L}/gu)?.length ?? 0) < 3 : (text.match(/\p{L}[\p{L}\p{M}]*(?:[-'’\u2010\u2011]\p{L}[\p{L}\p{M}]*)*/gu)?.length ?? 0) < 3) {
     return { confidence: 0, category: "ambiguous" };
   }
   return { language, confidence, category: "lid-lite" };
@@ -112,7 +118,7 @@ export function createLidLiteDetector(stateDir: () => string, warn: (message: st
   return {
     async detect(text, context) {
       const clean = prepareDetectionText(text, context);
-      if (!clean) return { confidence: 0, category: "empty" };
+      if (!/\p{L}/u.test(clean)) return { confidence: 0, category: "empty" };
       try {
         model ??= loadModel(stateDir());
         const result = (await model).predict(clean, 1, 0);
@@ -121,10 +127,11 @@ export function createLidLiteDetector(stateDir: () => string, warn: (message: st
         } finally {
           result.delete();
         }
-      } catch {
+      } catch (error) {
         if (!warned) {
           warned = true;
-          warn(`lid-lite-608 is unavailable. Run "${LID_DOWNLOAD_COMMAND}" and restart, or select ELD.`);
+          const reason = error instanceof Error ? error.message : String(error);
+          warn(`lid-lite-608 is unavailable (${reason}). Run "${LID_DOWNLOAD_COMMAND}" and restart, or select ELD.`);
         }
         return { confidence: 0, category: "ambiguous" };
       }

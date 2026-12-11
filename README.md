@@ -14,7 +14,7 @@ configured OpenAI-compatible speech endpoint.
 - **Local language detection.** Defaults to [Efficient Language Detector][eld] (ELD)
   for all supported languages, including Chinese (`zh`). When no
   supported language is identified, speech uses your configured fallback. Thanks
-  to Nito T.M. and the ELD contributors. An [optional lid-lite-608 detector][detectors]
+  to Nito T.M. and the ELD contributors. An [optional lid-lite-608 detector][lid-lite]
   is available as a separate model download.
 - **Optional reply-language guidance.** Let selected agents follow the language
   of incoming messages or transcripts.
@@ -67,4 +67,4 @@ See the [contribution guidelines][contributing] and the [detector guide][detecto
 
 [inbound]: https://github.com/reisball/openclaw-tts-language-router/blob/main/docs/configuration.md#inbound-response-language-guidance
 
-[detectors]: https://github.com/reisball/openclaw-tts-language-router/blob/main/docs/configuration.md#language-detector
+[lid-lite]: https://github.com/reisball/openclaw-tts-language-router/blob/main/docs/configuration.md#language-detector

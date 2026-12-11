@@ -111,7 +111,7 @@ function stripAudioMarker(text: string): string {
 }
 
 export function prepareDetectionText(text: string, context: "reply" | "inbound"): string {
-  return spokenText(stripNonSpeech(context === "inbound" ? stripAudioMarker(text) : text))
+  return stripNonSpeech(context === "inbound" ? stripAudioMarker(text) : text)
     .trim().replace(/\s+/gu, " ");
 }
 
