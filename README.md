@@ -11,10 +11,11 @@ configured OpenAI-compatible speech endpoint.
 - **Per-language voices and backends.** Route German, English, Spanish, and
   Chinese replies to different voices or endpoints; optionally add French and
   Italian voices.
-- **Local language detection.** Uses [Efficient Language Detector][eld] (ELD)
+- **Local language detection.** Defaults to [Efficient Language Detector][eld] (ELD)
   for all supported languages, including Chinese (`zh`). When no
   supported language is identified, speech uses your configured fallback. Thanks
-  to Nito T.M. and the ELD contributors.
+  to Nito T.M. and the ELD contributors. An [optional lid-lite-608 detector][detectors]
+  is available as a separate model download.
 - **Optional reply-language guidance.** Let selected agents follow the language
   of incoming messages or transcripts.
 - **Optional [native voice notes][voice-notes].** Convert backend WAV to
@@ -65,3 +66,5 @@ See the [contribution guidelines][contributing] and the [detector guide][detecto
 [detectors]: https://github.com/reisball/openclaw-tts-language-router/blob/main/docs/detectors.md
 
 [inbound]: https://github.com/reisball/openclaw-tts-language-router/blob/main/docs/configuration.md#inbound-response-language-guidance
+
+[detectors]: https://github.com/reisball/openclaw-tts-language-router/blob/main/docs/configuration.md#language-detector

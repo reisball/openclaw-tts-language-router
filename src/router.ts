@@ -113,9 +113,9 @@ function headers(profile: BackendProfile): Record<string, string> {
  * publicly, but not a public third-party registry/delegation contract.
  */
 export function createLanguageRouterProvider(dependencies: RouterDependencies): SpeechProviderPlugin {
-  function resolve(req: BufferedRequest): ResolvedRoute {
+  async function resolve(req: BufferedRequest): Promise<ResolvedRoute> {
     const config = resolveRouterConfig(req.cfg, req.providerConfig);
-    const detection = (dependencies.detector ?? localLanguageDetector).detect(req.text, "reply");
+    const detection = await (dependencies.detector ?? localLanguageDetector).detect(req.text, "reply");
     const selection = selectRoute(config, detection.language);
     const profile = config.profiles[selection.route.profile];
     if (!profile) {
@@ -154,7 +154,7 @@ export function createLanguageRouterProvider(dependencies: RouterDependencies): 
   }
 
   async function synthesize(req: BufferedRequest): Promise<BufferedResult> {
-    const selected = resolve(req);
+    const selected = await resolve(req);
     const deadline = Date.now() + req.timeoutMs;
     const sourceFormat = outputFormat(selected.profile, req.target);
     const { response, format } = await send(req, selected, sourceFormat, deadline);
@@ -182,7 +182,7 @@ export function createLanguageRouterProvider(dependencies: RouterDependencies): 
   }
 
   async function streamSynthesize(req: StreamRequest): Promise<StreamResult> {
-    const selected = resolve(req);
+    const selected = await resolve(req);
     if (needsVoiceNoteTranscode(selected.profile, req.target)) {
       throw new Error(`Backend profile "${selected.profileId}" uses buffered voice-note transcoding and cannot stream voice-note synthesis.`);
     }
@@ -205,7 +205,7 @@ export function createLanguageRouterProvider(dependencies: RouterDependencies): 
   }
 
   async function synthesizeTelephony(req: TelephonyRequest): Promise<TelephonyResult> {
-    const selected = resolve({ ...req, target: "telephony" });
+    const selected = await resolve({ ...req, target: "telephony" });
     if (!selected.profile.telephony) throw unsupported(selected.profileId, "telephony");
     const deadline = Date.now() + req.timeoutMs;
     const { response, format } = await send(req, selected, selected.profile.telephony.responseFormat, deadline);

@@ -81,6 +81,7 @@
     "vitest": "^4.0.14"
   },
   "dependencies": {
+    "@xushengfeng/fasttext_wasm": "1.0.6",
     "eld": "2.1.1"
   }
 }

@@ -2,6 +2,9 @@
   "id": "openclaw-tts-language-router",
   "name": "OpenClaw TTS Language Router",
   "description": "Optionally guides selected agent turns by inbound language and routes final assistant speech locally.",
+  "cliCommands": [
+    {"name": "tts-language-router", "description": "Manage the TTS Language Router", "hasSubcommands": true}
+  ],
   "activation": {
     "onStartup": true,
     "onCapabilities": ["provider"]
@@ -47,6 +50,12 @@
     },
     "then": {"required": ["profiles", "routes", "fallback"]},
     "properties": {
+      "languageDetector": {
+        "type": "string",
+        "enum": ["eld", "lid-lite-608"],
+        "default": "eld",
+        "description": "Local language detector. Download the optional lid-lite-608 model before selecting it."
+      },
       "profiles": {
         "type": "object",
         "minProperties": 1,

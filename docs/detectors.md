@@ -10,11 +10,18 @@ and Chinese (`zh`). Unclear or conflicting results use the fallback voice
 and do not add inbound language guidance. The speech endpoint still receives
 the original text for synthesis.
 
+## Optional lid-lite-608 detector
+
+See [configuration](configuration.md#language-detector) for the one-time
+download and selector. The adapter runs the original fastText coverage model
+locally using Node WebAssembly and maps supported labels to the same route
+codes as ELD. This is whole-text classification, not word-level detection.
+
 ## Inject a detector in source or tests
 
-Implement the synchronous [`LanguageDetector`](../src/detect.ts) interface:
+Implement the [`LanguageDetector`](../src/detect.ts) interface:
 `detect(text, context)` returns a `DetectionResult` with an optional supported
-`language`, a `confidence` value, and a `category`. Omit `language` when there
+`language`, a `confidence` value, and a `category`, synchronously or in a promise. Omit `language` when there
 is not enough evidence. The router uses the language (not the confidence)
 to choose a configured route. The context distinguishes speech routing
 (`"reply"`) from inbound prompt guidance (`"inbound"`).
@@ -37,7 +44,7 @@ This changes provider-side classification only. To change inbound guidance
 as well, wire the detector into the `before_prompt_build` hook in
 [`src/index.ts`](../src/index.ts) and retain the existing checks for selected
 agents and fixed instruction text. This is an internal source and test seam,
-not a public detector API or a setting in `openclaw.json`.
+not a public API for third-party detectors.
 
 ## Future option: OpenClaw Decision Model
 

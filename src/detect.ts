@@ -1,7 +1,7 @@
 import { eld } from "eld/extrasmall";
 import { SUPPORTED_ROUTE_KEYS, type RouteKey } from "./constants.js";
 
-export type DetectionCategory = "eld" | "ambiguous" | "empty" | "mixed" | "unsupported";
+export type DetectionCategory = "eld" | "lid-lite" | "ambiguous" | "empty" | "mixed" | "unsupported";
 
 export interface DetectionResult {
   language?: RouteKey;
@@ -10,7 +10,7 @@ export interface DetectionResult {
 }
 
 export interface LanguageDetector {
-  detect(text: string, context: "reply" | "inbound"): DetectionResult;
+  detect(text: string, context: "reply" | "inbound"): DetectionResult | Promise<DetectionResult>;
 }
 
 export const localLanguageDetector: LanguageDetector = {
@@ -106,6 +106,15 @@ function detectLanguage(raw: string): DetectionResult {
   return corroborated && closeWinner && (closeWinner === "zh" || enoughWords) ? { language: closeWinner, confidence: whole.confidence, category: "eld" } : whole;
 }
 
+function stripAudioMarker(text: string): string {
+  return text.replace(/^\s*\[Audio\][\t ]*\r?\n/u, "");
+}
+
+export function prepareDetectionText(text: string, context: "reply" | "inbound"): string {
+  return spokenText(stripNonSpeech(context === "inbound" ? stripAudioMarker(text) : text))
+    .trim().replace(/\s+/gu, " ");
+}
+
 /** Detects final assistant-reply text for output TTS routing. */
 export function detectReplyLanguage(text: string): DetectionResult {
   return detectLanguage(text);
@@ -114,6 +123,5 @@ export function detectReplyLanguage(text: string): DetectionResult {
 /** Detects the current inbound prompt for response-language guidance. */
 export function detectInboundLanguage(text: string): DetectionResult {
   // The host's leading audio marker is metadata, not transcript evidence.
-  const transcript = text.replace(/^\s*\[Audio\][\t ]*\r?\n/u, "");
-  return detectLanguage(transcript);
+  return detectLanguage(stripAudioMarker(text));
 }
