@@ -292,8 +292,6 @@ export function routeOverrides(profile: BackendProfile, route: RouteConfig, requ
   return {
     ...(profile.overrides ?? {}),
     ...(requestOverrides ?? {}),
-    ...(route.overrides ?? {}),
-    ...(route.model ? { model: route.model } : {}),
-    ...(route.voice ? { speakerVoice: route.voice } : {})
+    ...(route.overrides ?? {})
   };
 }

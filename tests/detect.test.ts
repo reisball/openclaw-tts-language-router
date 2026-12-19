@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { detectInboundLanguage, detectReplyLanguage } from "../src/detect.js";
+import { detectInboundLanguage, detectReplyLanguage, prepareDetectionText } from "../src/detect.js";
 
 describe("detectReplyLanguage", () => {
   it("detects clear German, English, and Spanish text locally", () => {
@@ -98,5 +98,32 @@ describe("detectReplyLanguage", () => {
   it.each(["中", "你好", "中文回答"])("does not force zh on inconclusive input: %s", (text) => {
     expect(detectReplyLanguage(text).language).toBeUndefined();
     expect(detectInboundLanguage(text).language).toBeUndefined();
+  });
+});
+
+describe("host audio transcript framing", () => {
+  it.each(["Buenos días", "Sehr gut", "Danke schön", "euh tu peux me dire à quelle heure passe le prochain bus", "这是一个清晰的中文请求，今天我们会继续。"])("does not count the host label as transcript evidence: %s", (text) => {
+    expect(detectInboundLanguage(`[Audio]\nTranscript:\n${text}`)).toEqual(detectInboundLanguage(text));
+    expect(prepareDetectionText(`[Audio]\nTranscript:\n${text}`, "inbound")).toBe(prepareDetectionText(text, "inbound"));
+  });
+
+  it("excludes a caption and framing but preserves the transcript verbatim for either detector", () => {
+    const text = "Merci, peux-tu me rappeler demain matin ?";
+    const prompt = `[Audio]\r\nUser text:\r\nPlease listen to this voice message.\r\nTranscript:\r\n${text}`;
+    expect(prepareDetectionText(prompt, "inbound")).toBe(text);
+    expect(detectInboundLanguage(prompt)).toEqual(detectInboundLanguage(text));
+  });
+
+  it("does not remove label-like text from ordinary messages, replies or the transcript itself", () => {
+    const text = "Transcript:\nthis is an ordinary English message";
+    expect(prepareDetectionText(text, "inbound")).toBe("Transcript: this is an ordinary English message");
+    expect(prepareDetectionText(`[Audio]\nTranscript:\n${text}`, "inbound")).toBe(prepareDetectionText(text, "inbound"));
+    expect(prepareDetectionText(`[Audio]\nTranscript:\nhello there`, "reply")).toBe("[Audio] Transcript: hello there");
+    expect(prepareDetectionText("[Audio]\nold unlabelled transcript", "inbound")).toBe("old unlabelled transcript");
+  });
+
+  it("leaves empty host transcripts empty", () => {
+    expect(detectInboundLanguage("[Audio]\nTranscript:\n")).toEqual({ confidence: 0, category: "empty" });
+    expect(prepareDetectionText("[Audio]\nUser text:\ncaption\nTranscript:\n", "inbound")).toBe("");
   });
 });

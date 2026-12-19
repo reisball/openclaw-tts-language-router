@@ -54,25 +54,54 @@ export async function downloadLidLite(stateDir: string, fetchModel: typeof fetch
     if (!(error instanceof InvalidCachedModel) && (error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
 
-  const response = await fetchModel(MODEL_URL, { signal: AbortSignal.timeout(120_000) });
-  if (!response.ok || !response.body) {
-    await response.body?.cancel();
-    throw new Error(`lid-lite-608 download failed (HTTP ${response.status}).`);
-  }
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let resetStallTimer!: () => void;
+  // Bound header/body inactivity, not total transfer time. Racing also covers
+  // injected streams whose pending reads do not observe the fetch signal.
+  const stalled = new Promise<never>((_resolve, reject) => {
+    resetStallTimer = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const error = new DOMException("lid-lite-608 download stalled for 120 seconds.", "TimeoutError");
+        controller.abort(error);
+        reject(error);
+      }, 120_000);
+    };
+    resetStallTimer();
+  });
   const bytes = new Uint8Array(MODEL_SIZE);
   let offset = 0;
-  const reader = response.body.getReader();
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  let complete = false;
   try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (offset + value.byteLength > MODEL_SIZE) throw new Error("Unexpected lid-lite-608 download size.");
-      bytes.set(value, offset);
-      offset += value.byteLength;
-    }
+    // One race for the transfer avoids retaining a stalled-promise reaction
+    // for every chunk in a long-running download.
+    await Promise.race([(async () => {
+      const response = await fetchModel(MODEL_URL, { signal: controller.signal });
+      if (!response.ok || !response.body) {
+        await response.body?.cancel();
+        throw new Error(`lid-lite-608 download failed (HTTP ${response.status}).`);
+      }
+      reader = response.body.getReader();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) {
+          complete = true;
+          break;
+        }
+        if (value.byteLength > 0) resetStallTimer();
+        if (offset + value.byteLength > MODEL_SIZE) throw new Error("Unexpected lid-lite-608 download size.");
+        bytes.set(value, offset);
+        offset += value.byteLength;
+      }
+    })(), stalled]);
   } finally {
-    if (offset !== MODEL_SIZE) await reader.cancel().catch(() => undefined);
-    reader.releaseLock();
+    clearTimeout(timer);
+    if (reader) {
+      if (!complete) await reader.cancel().catch(() => undefined);
+      reader.releaseLock();
+    }
   }
   if (offset !== MODEL_SIZE) throw new Error("Incomplete lid-lite-608 download.");
   verify(bytes);

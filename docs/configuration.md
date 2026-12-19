@@ -17,8 +17,13 @@ openclaw tts-language-router download-model
 Set `plugins.entries.openclaw-tts-language-router.config.languageDetector`
 to `"lid-lite-608"` and restart the Gateway. The command downloads and verifies
 the 37 MB model; language detection then runs locally without Python or network
-access. If the model is missing, the result stays unclear. To switch back,
-remove the setting or set it to `"eld"`. The supported route codes do not change.
+access. Slow downloads can continue while making progress; a two-minute stall
+aborts the download without replacing an existing model. If the model is missing,
+the result stays unclear. To switch back, remove the setting or set it to `"eld"`.
+The supported route codes do not change.
+
+For inbound audio, both detectors use the transcript text, excluding OpenClaw's
+`[Audio]` / `Transcript:` framing and any separate `User text:` caption.
 
 ## Profiles and routes
 

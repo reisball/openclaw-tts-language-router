@@ -129,6 +129,21 @@ describe("language router speech provider", () => {
     expect(result.audioBuffer).toEqual(Buffer.from("audio"));
   });
 
+  it("sends standard voice/model fields once and preserves explicit override precedence", async () => {
+    const expected = { model: "route-model", voice: "route-voice", input: englishText, response_format: "mp3", speed: 1.2, instructions: "read calmly" };
+    const fetch = vi.fn<FetchLike>(async (_url, init) => {
+      expect(JSON.parse(init.body as string)).toEqual(expected);
+      return response();
+    });
+    const router = createTestRouter(fetch);
+    const config = routerConfig({
+      profiles: profiles({ overrides: { speed: 0.8, model: "ignored-profile-model" } }),
+      routes: routes({ en: { profile: "default", model: "route-model", voice: "route-voice", overrides: { speed: 1.2 } } })
+    });
+    await router.synthesize({ ...request(englishText, config), providerOverrides: { speed: 1, instructions: "read calmly", voice: "ignored-override-voice" } });
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
   it("uses the zh route for traditional Chinese and emits only safe debug metadata", async () => {
     const fetch = vi.fn<FetchLike>().mockResolvedValue(response());
     const debug = vi.fn();
