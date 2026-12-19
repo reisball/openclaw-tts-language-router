@@ -38,6 +38,9 @@ describe("router-specific CI contracts", () => {
     expect(ci.jobs.quality.strategy.matrix.node).toEqual([22, 24, 25]);
     expect(ci.jobs["legacy-install"].strategy.matrix.node).toEqual([22, 24, 25]);
     expect(ci.jobs.host.strategy.matrix.host).toEqual(["2026.11.13", "2026.12.1-beta.4", "2026.12.1", "2026.12.2", "2026.12.3", "2026.12.6-beta.1"]);
+    for (const script of ["host:beta3:smoke", "peer:install:smoke"]) {
+      expect(ci.jobs["legacy-install"].steps.some((step) => step.run === `npm run ${script} -- --require-completion`)).toBe(true);
+    }
     expect(ci.jobs.quality.steps.some((step) => step.uses === "./.github/actions/install-opus")).toBe(true);
   });
 
@@ -46,7 +49,7 @@ describe("router-specific CI contracts", () => {
     expect(Object.keys(workflow.on).sort()).toEqual(["schedule", "workflow_dispatch"]);
     expect(workflow.jobs.current.strategy.matrix.host).toEqual(["latest", "extended-stable", "beta"]);
     expect(workflow.jobs.current.strategy.matrix.include).toContainEqual({ host: "latest", node: 26 });
-    expect(workflow.jobs.current.with["probe-unadmitted"]).toBe(true);
+    expect(workflow.jobs.current.with["probe-unadmitted"]).toBe("${{ matrix.host == 'beta' }}");
     const host = load(".github/workflows/host.yml");
     expect(host.on.workflow_call.inputs["probe-unadmitted"].default).toBe(false);
     expect(host.jobs.test.steps.find((step) => step.name === "Verify the packed plugin on the selected host").shell).toBe("bash");

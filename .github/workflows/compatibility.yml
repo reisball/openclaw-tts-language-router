@@ -27,4 +27,4 @@ jobs:
     with:
       host: ${{ matrix.host }}
       node: ${{ matrix.node }}
-      probe-unadmitted: true
+      probe-unadmitted: ${{ matrix.host == 'beta' }}

@@ -55,8 +55,8 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm run install:smoke
-      - run: npm run host:beta3:smoke
-      - run: npm run peer:install:smoke
+      - run: npm run host:beta3:smoke -- --require-completion
+      - run: npm run peer:install:smoke -- --require-completion
 
   host:
     name: Host ${{ matrix.host }}

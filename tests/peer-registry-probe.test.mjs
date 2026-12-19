@@ -1,3 +1,5 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 import { describe, expect, it } from "vitest";
@@ -15,6 +17,33 @@ const runPeerProbe = (options) => runWithRegistryProbe({ smokeScript, cwd: root,
 const hardEnvelopeCases = CANONICAL_NPM_REGISTRY_ENVELOPES.flatMap(hardNpmEnvelopeMutations);
 
 describe("exact latest-peer registry probe subprocess", () => {
+  it.each([
+    ...CANONICAL_NPM_REGISTRY_ENVELOPES,
+    { label: "transient timeout", stderr: "npm error code ETIMEDOUT" },
+    { label: "registry availability failure", stderr: "npm error code E503" }
+  ])("requires completion instead of skipping $label in strict CLI mode", async ({ stdout, stderr }) => {
+    const launcherRoot = await mkdtemp(join(tmpdir(), "strict-registry-launcher-"));
+    try {
+      const launcher = join(launcherRoot, "strict.mjs");
+      await writeFile(launcher, [
+        'import { spawnSync } from "node:child_process";',
+        `const result = spawnSync(process.execPath, [${JSON.stringify(smokeScript)}, "--require-completion"], { stdio: "inherit" });`,
+        'if (result.error) throw result.error;',
+        'process.exitCode = result.status ?? 1;'
+      ].join("\n"));
+      const { result, remainingHostTrees } = await runPeerProbe({ smokeScript: launcher, stdout, stderr });
+
+      expect(result.error).toBeUndefined();
+      expect(result.status).not.toBe(0);
+      expect(result.stdout).not.toContain("Skipped packed peer-install verification");
+      expect(result.stderr).toContain("--require-completion");
+      expect(result.stderr).toContain("npm registry is not reachable");
+      expect(remainingHostTrees).toEqual([]);
+    } finally {
+      await rm(launcherRoot, { recursive: true, force: true });
+    }
+  });
+
   it.each(CANONICAL_NPM_REGISTRY_ENVELOPES)("accepts the complete $label and cleans up", async ({ stdout, stderr }) => {
     const { result, remainingHostTrees } = await runPeerProbe({ stdout, stderr });
 

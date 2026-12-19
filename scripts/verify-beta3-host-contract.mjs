@@ -27,6 +27,8 @@ import {
 } from "./lib/beta3-host-contract.mjs";
 import { evaluateNpmViewVersionProbe } from "./lib/npm-registry-probe.mjs";
 
+// Local runs may skip transient registry outages; CI can require a completed smoke.
+const requireCompletion = process.argv.slice(2).includes("--require-completion");
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 let workspace;
 let isolatedEnvironment;
@@ -214,6 +216,9 @@ async function verifyHostContract() {
   });
   const registry = evaluateNpmViewVersionProbe(registryProbe, { expectedVersion: BETA3_HOST_VERSION });
   if (registry.skipped) {
+    if (requireCompletion) {
+      throw new Error("Exact beta.3 host-contract smoke requires completion (--require-completion), but the npm registry is not reachable.");
+    }
     console.log(`Skipped exact OpenClaw ${BETA3_HOST_VERSION} host-contract smoke: the npm registry is not reachable.`);
     return;
   }

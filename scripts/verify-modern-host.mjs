@@ -4,19 +4,14 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { HOST_TAGS, needsSdkProbe, resolvedHostVersion, validateHostSelector } from "./lib/host-selector.mjs";
+import { needsSdkProbe, resolveHostSelector, validateHostSelector } from "./lib/host-selector.mjs";
 
 import { createIsolatedEnvironment, extractDocumentedConfig, PLUGIN_ID, SPEECH_PROVIDER_ID } from "./lib/beta3-host-contract.mjs";
 
 const selector = validateHostSelector(process.argv[2]);
 assert.ok(process.argv.slice(3).every((arg) => arg === "--probe-unadmitted"), "Unknown host-smoke option.");
-const version = HOST_TAGS.includes(selector)
-  ? resolvedHostVersion(execFileSync("npm", ["view", `openclaw@${selector}`, "version", "--json"], { encoding: "utf8", timeout: 30_000 }))
-  : selector;
 const root = process.cwd();
 const packageJson = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-const sdkProbe = needsSdkProbe(version, packageJson.peerDependencies.openclaw, process.argv.includes("--probe-unadmitted"));
-console.log(`OpenClaw ${selector} → ${version}: ${sdkProbe ? "SDK/runtime probe only; NOT admitted by package metadata" : "normal managed package installation"}`);
 const workspace = mkdtempSync(join(tmpdir(), "openclaw-tts-router-modern-host-"));
 
 try {
@@ -26,6 +21,9 @@ try {
     ...environment,
     OPENCLAW_DISABLE_COMPILE_CACHE: "1"
   };
+  const version = resolveHostSelector(selector, { workspace, env });
+  const sdkProbe = needsSdkProbe(version, packageJson.peerDependencies.openclaw, process.argv.includes("--probe-unadmitted"));
+  console.log(`OpenClaw ${selector} → ${version}: ${sdkProbe ? "SDK/runtime probe only; NOT admitted by package metadata" : "normal managed package installation"}`);
   const run = (command, args, cwd = workspace) => execFileSync(command, args, {
     cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 180_000
   });

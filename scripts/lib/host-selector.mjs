@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import semver from "semver";
 
 export const HOST_TAGS = ["latest", "extended-stable", "beta"];
@@ -16,9 +17,17 @@ export function resolvedHostVersion(output) {
   return version;
 }
 
+export function resolveHostSelector(selector, { workspace, env }, execute = execFileSync) {
+  return HOST_TAGS.includes(selector)
+    ? resolvedHostVersion(execute("npm", ["view", `openclaw@${selector}`, "version", "--json"], {
+      cwd: workspace, env, encoding: "utf8", timeout: 30_000
+    }))
+    : selector;
+}
+
 export function needsSdkProbe(version, range, probeUnadmitted) {
   const admitted = semver.satisfies(version, range);
-  assert.ok(admitted || probeUnadmitted,
+  assert.ok(admitted || (probeUnadmitted && semver.prerelease(version) !== null),
     `OpenClaw ${version} is outside the declared peer range; use --probe-unadmitted for an SDK-only probe.`);
   return !admitted;
 }

@@ -12,8 +12,10 @@ import { evaluateNpmViewVersionProbe } from "./lib/npm-registry-probe.mjs";
  * --force, or omitted peers. Requires registry access for the pinned host
  * version and the plugin's other registry-sourced transitive setup; it is run
  * as part of `npm run check` and skipped with a clear message when the
- * registry is unreachable.
+ * registry is unreachable unless --require-completion is supplied.
  */
+// Local runs may skip transient registry outages; CI can require a completed smoke.
+const requireCompletion = process.argv.slice(2).includes("--require-completion");
 const root = process.cwd();
 const packageJson = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 const hostVersion = "2026.9.1-beta.1";
@@ -35,6 +37,9 @@ function verifyPeerInstall() {
     label: "peer-install npm registry probe"
   });
   if (registry.skipped) {
+    if (requireCompletion) {
+      throw new Error("Packed peer-install verification requires completion (--require-completion), but the npm registry is not reachable.");
+    }
     console.log("Skipped packed peer-install verification: the npm registry is not reachable.");
     return;
   }
