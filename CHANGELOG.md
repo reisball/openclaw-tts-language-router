@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Exclude host labels and separate captions from transcript language detection.
+- Send only the configured standard `voice` field in speech requests.
+- Allow slow model downloads while still timing out stalled connections.
+- Correct the update guide and document optional model cleanup.
+
 ## 0.2.0
 
 - ELD detects all supported languages, including Chinese (`zh`).

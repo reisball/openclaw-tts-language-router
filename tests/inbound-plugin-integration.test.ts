@@ -48,8 +48,8 @@ describe("inbound language plugin hook integration", () => {
     ["de-agent", "Dies ist eine klare deutsche Anfrage und ich bitte heute um Hilfe.", "Reply to the user's current message in German (de)."],
     ["en-agent", "This is a clear English request and it will help you today.", "Reply to the user's current message in English (en)."],
     ["es-agent", "Esta es una solicitud clara en español y también es para ti hoy.", "Reply to the user's current message in Spanish (es)."],
-    ["es-agent", "[Audio]\nme puedes decir a qué hora sale el tren de la estación", "Reply to the user's current message in Spanish (es)."],
-    ["es-agent", "[Audio]\nHola. ¿Me puedes decir a qué hora sale el tren de la estación?", "Reply to the user's current message in Spanish (es)."],
+    ["es-agent", "[Audio]\nTranscript:\nme puedes decir a qué hora sale el tren de la estación", "Reply to the user's current message in Spanish (es)."],
+    ["es-agent", "[Audio]\nTranscript:\nHola. ¿Me puedes decir a qué hora sale el tren de la estación?", "Reply to the user's current message in Spanish (es)."],
     ["zh-agent", "这是一个清晰的中文请求，今天我们会继续。", "Reply to the user's current message in Chinese (zh)."]
   ])("uses only the current public prompt to produce the exact %s turn instruction", (agentId, prompt, expectedInstruction) => {
     const { hook } = registerInboundPlugin(selectedAgents);
@@ -61,9 +61,9 @@ describe("inbound language plugin hook integration", () => {
   it("uses the host's post-STT prompt text rather than audio metadata", () => {
     const { hook } = registerInboundPlugin({ inboundLanguage: { enabled: true, agentIds: ["voice-agent"] } });
     // Audio processing exposes the normalized transcript in the public prompt
-    // hook. This realistic prompt deliberately contains only processed text;
+    // hook. This realistic prompt deliberately contains the host Transcript label;
     // no Whisper language field exists in the hook contract.
-    const postSttPrompt = "[Audio]\nDies ist eine klare deutsche Anfrage und ich bitte heute um Hilfe.";
+    const postSttPrompt = "[Audio]\nTranscript:\nDies ist eine klare deutsche Anfrage und ich bitte heute um Hilfe.";
 
     expect(hook!({ prompt: postSttPrompt, messages: [] }, { agentId: "voice-agent" }))
       .toEqual({ appendSystemContext: "Reply to the user's current message in German (de)." });
@@ -72,15 +72,15 @@ describe("inbound language plugin hook integration", () => {
   it.each([
     "Hi",
     "max mustermann",
-    "[Audio]\nLionel Messi",
-    "[Audio]\nBob Dylan",
-    "[Audio]\nJean-Claude Juncker",
-    "[Audio]\nJean-Claude D’Amours",
-    "[Audio]\nJean-Claude D'Amours",
-    "[Audio]\nMarie-Claire Dubois",
-    "[Audio]\npodes dicirme a que hora sae o tren da estación",
-    "[Audio]\ndanke für die einladung gracias por la invitación",
-    "[Audio]\ngracias por la invitación danke für die einladung",
+    "[Audio]\nTranscript:\nLionel Messi",
+    "[Audio]\nTranscript:\nBob Dylan",
+    "[Audio]\nTranscript:\nJean-Claude Juncker",
+    "[Audio]\nTranscript:\nJean-Claude D’Amours",
+    "[Audio]\nTranscript:\nJean-Claude D'Amours",
+    "[Audio]\nTranscript:\nMarie-Claire Dubois",
+    "[Audio]\nTranscript:\npodes dicirme a que hora sae o tren da estación",
+    "[Audio]\nTranscript:\ndanke für die einladung gracias por la invitación",
+    "[Audio]\nTranscript:\ngracias por la invitación danke für die einladung",
     "Danke für die Einladung. Gracias por la invitación.",
     "中",
     "Dies ist eine klare Anfrage und the English response is clear today.",

@@ -106,12 +106,19 @@ function detectLanguage(raw: string): DetectionResult {
   return corroborated && closeWinner && (closeWinner === "zh" || enoughWords) ? { language: closeWinner, confidence: whole.confidence, category: "eld" } : whole;
 }
 
-function stripAudioMarker(text: string): string {
-  return text.replace(/^\s*\[Audio\][\t ]*\r?\n/u, "");
+function stripAudioFraming(text: string): string {
+  const marker = /^\s*\[Audio\][\t ]*\r?\n/u.exec(text);
+  if (!marker) return text;
+  const body = text.slice(marker[0].length);
+  // OpenClaw's single-audio format optionally puts a caption before the
+  // transcript. Only transcript content is language evidence, not host labels
+  // or the independently written caption. Older unlabelled prompts still work.
+  const transcript = /^(?:User text:[\t ]*\r?\n[\s\S]*?\r?\n)?Transcript:[\t ]*\r?\n/u.exec(body);
+  return transcript ? body.slice(transcript[0].length) : body;
 }
 
 export function prepareDetectionText(text: string, context: "reply" | "inbound"): string {
-  return stripNonSpeech(context === "inbound" ? stripAudioMarker(text) : text)
+  return stripNonSpeech(context === "inbound" ? stripAudioFraming(text) : text)
     .trim().replace(/\s+/gu, " ");
 }
 
@@ -122,6 +129,6 @@ export function detectReplyLanguage(text: string): DetectionResult {
 
 /** Detects the current inbound prompt for response-language guidance. */
 export function detectInboundLanguage(text: string): DetectionResult {
-  // The host's leading audio marker is metadata, not transcript evidence.
-  return detectLanguage(stripAudioMarker(text));
+  // Host audio framing is metadata, not transcript evidence.
+  return detectLanguage(stripAudioFraming(text));
 }

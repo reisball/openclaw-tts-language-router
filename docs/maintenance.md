@@ -3,11 +3,18 @@
 ## Update
 
 Check the [supported OpenClaw versions](../README.md#supported-versions) before
-updating the host. This package has no npm or ClawHub release. Update the source
-checkout to the revision you want, then repeat the [build and install
-steps](setup.md#1-build-and-install) with the newly built tarball. Do not rely
-on a registry lookup for a locally built artifact. Restart the Gateway if it
-has not restarted, and repeat [runtime verification](setup.md#3-verify-and-try-it).
+updating the host. Published packages are available on
+[ClawHub](../README.md#install-from-clawhub) and in
+[GitHub releases](https://github.com/reisball/openclaw-tts-language-router/releases),
+not npm. Update a ClawHub installation with:
+
+```bash
+openclaw plugins update openclaw-tts-language-router
+```
+
+For a source installation, update the checkout and repeat the [build and install
+steps](setup.md#1-build-and-install). Restart the Gateway if it has not restarted,
+and repeat [runtime verification](setup.md#3-verify-and-try-it).
 
 ## Troubleshooting
 
@@ -36,3 +43,7 @@ openclaw plugins uninstall openclaw-tts-language-router
 This removes the install record, the plugin's config entry, and its managed
 files. Afterwards, point `tts.provider` at another provider (or remove the
 setting) so speech synthesis has a valid target.
+
+The optional lid-lite model remains in
+`<stateDir>/models/openclaw-tts-language-router/`. If you no longer need it,
+remove that directory from the same OpenClaw profile used for the download.
