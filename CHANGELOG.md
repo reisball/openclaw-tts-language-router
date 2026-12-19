@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add daily OpenClaw compatibility checks, documentation validation and a separate real-model CI test.
+
 - Exclude host labels and separate captions from transcript language detection.
 - Send only the configured standard `voice` field in speech requests.
 - Allow slow model downloads while still timing out stalled connections.

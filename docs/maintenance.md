@@ -16,6 +16,24 @@ For a source installation, update the checkout and repeat the [build and install
 steps](setup.md#1-build-and-install). Restart the Gateway if it has not restarted,
 and repeat [runtime verification](setup.md#3-verify-and-try-it).
 
+## Continuous integration
+
+Every PR runs lint, type checks, unit tests (including real Opus conversion),
+documentation checks, build/package checks, and the pinned host/peer installation
+smokes. `Required checks` succeeds only if all these jobs pass.
+
+The daily compatibility workflow checks `latest`, `extended-stable`, and `beta`,
+plus the latest host on Node 26. Logs record the resolved exact version. A beta
+outside the declared peer range runs as an SDK/runtime probe, not as a claim of
+installation support; it does not change the supported range.
+
+The separate weekly/manual model workflow downloads and verifies the pinned
+lid-lite model and runs its real-model tests without skips. Normal PR runs skip
+that one model-dependent test and do not download the model.
+
+Run `npm run check:local` for the network-free checks, `npm run check` for the
+full local gate, or `npm run model:smoke` to include the model download and tests.
+
 ## Troubleshooting
 
 - If the plugin is not listed, check the installed artifact and host version.

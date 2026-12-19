@@ -1,0 +1,30 @@
+name: Daily OpenClaw compatibility
+
+on:
+  schedule:
+    - cron: '41 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compatibility-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  current:
+    name: ${{ matrix.host }} / Node ${{ matrix.node }}
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [latest, extended-stable, beta]
+        node: [24]
+        include:
+          - host: latest
+            node: 26
+    uses: ./.github/workflows/host.yml
+    with:
+      host: ${{ matrix.host }}
+      node: ${{ matrix.node }}
+      probe-unadmitted: ${{ matrix.host == 'beta' }}
