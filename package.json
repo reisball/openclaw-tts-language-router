@@ -64,7 +64,10 @@
     "host:beta4:smoke": "node ./scripts/verify-modern-host.mjs 2026.12.1-beta.4",
     "peer:install:smoke": "node ./scripts/verify-peer-install.mjs",
     "audit:prod": "npm audit --omit=dev --audit-level=high",
-    "check": "npm run lint && npm run typecheck && npm test && npm run build && npm run boundary:check && npm run pack:check && npm run install:smoke && npm run host:beta3:smoke && npm run peer:install:smoke && npm run audit:prod"
+    "check": "npm run check:local && npm run install:smoke && npm run host:beta3:smoke && npm run peer:install:smoke && npm run audit:prod",
+    "verify:docs": "node scripts/verify-docs.mjs",
+    "model:smoke": "node scripts/verify-lid-model.mjs",
+    "check:local": "npm run lint && npm run typecheck && npm test && npm run verify:docs && npm run build && npm run boundary:check && npm run pack:check"
   },
   "peerDependencies": {
     "openclaw": ">=2026.8.1-beta.2 <2026.9.0 || 2026.9.1-beta.1 || 2026.12.1-beta.4 || >=2026.11.13 || >=2026.12.6-beta.1 <2026.12.6"
@@ -73,12 +76,16 @@
     "@eslint/js": "^9.39.0",
     "@types/node": "^24.10.0",
     "@types/semver": "7.7.1",
+    "entities": "8.0.0",
     "eslint": "^9.39.0",
+    "github-slugger": "2.0.0",
+    "marked": "18.4.2",
     "openclaw": "2026.9.1-beta.1",
     "semver": "7.8.5",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.46.2",
-    "vitest": "^4.0.14"
+    "vitest": "^4.0.14",
+    "yaml": "2.9.0"
   },
   "dependencies": {
     "@xushengfeng/fasttext_wasm": "1.0.6",

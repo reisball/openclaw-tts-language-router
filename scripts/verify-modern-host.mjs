@@ -1,14 +1,22 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { HOST_TAGS, needsSdkProbe, resolvedHostVersion, validateHostSelector } from "./lib/host-selector.mjs";
+
 import { createIsolatedEnvironment, extractDocumentedConfig, PLUGIN_ID, SPEECH_PROVIDER_ID } from "./lib/beta3-host-contract.mjs";
 
-const version = process.argv[2];
-assert.ok(version, "Pass an exact OpenClaw version to verify.");
+const selector = validateHostSelector(process.argv[2]);
+assert.ok(process.argv.slice(3).every((arg) => arg === "--probe-unadmitted"), "Unknown host-smoke option.");
+const version = HOST_TAGS.includes(selector)
+  ? resolvedHostVersion(execFileSync("npm", ["view", `openclaw@${selector}`, "version", "--json"], { encoding: "utf8", timeout: 30_000 }))
+  : selector;
 const root = process.cwd();
+const packageJson = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+const sdkProbe = needsSdkProbe(version, packageJson.peerDependencies.openclaw, process.argv.includes("--probe-unadmitted"));
+console.log(`OpenClaw ${selector} → ${version}: ${sdkProbe ? "SDK/runtime probe only; NOT admitted by package metadata" : "normal managed package installation"}`);
 const workspace = mkdtempSync(join(tmpdir(), "openclaw-tts-router-modern-host-"));
 
 try {
@@ -24,7 +32,20 @@ try {
   const [packed] = JSON.parse(run("npm", ["pack", "--json", "--pack-destination", workspace], root));
   const artifact = join(workspace, packed.filename);
   writeFileSync(join(workspace, "package.json"), JSON.stringify({ name: "modern-host-smoke", private: true }));
-  run("npm", ["install", "--no-audit", "--no-fund", "--save-exact", `openclaw@${version}`, artifact]);
+  let pluginRoot;
+  if (sdkProbe) {
+    // Unadmitted betas are deliberate SDK probes, not successful consumer installs.
+    // Keep host/consumer installs separate to avoid overriding the peer contract.
+    run("npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund", "--save-exact", `openclaw@${version}`]);
+    const consumer = join(workspace, "probe-consumer");
+    mkdirSync(consumer);
+    writeFileSync(join(consumer, "package.json"), JSON.stringify({ name: "sdk-probe-consumer", private: true }));
+    run("npm", ["install", "--omit=peer", "--ignore-scripts", "--no-audit", "--no-fund", artifact], consumer);
+    symlinkSync(join(workspace, "node_modules", "openclaw"), join(consumer, "node_modules", "openclaw"), "dir");
+    pluginRoot = join(consumer, "node_modules", PLUGIN_ID);
+  } else {
+    run("npm", ["install", "--no-audit", "--no-fund", "--save-exact", `openclaw@${version}`, artifact]);
+  }
   const host = join(workspace, "node_modules", "openclaw");
   assert.equal(JSON.parse(readFileSync(join(host, "package.json"), "utf8")).version, version);
 
@@ -35,8 +56,9 @@ try {
   config.logging = { file: join(workspace, "openclaw.log") };
   const writeConfig = () => writeFileSync(paths.config, JSON.stringify(config), { mode: 0o600 });
   mkdirSync(paths.state, { recursive: true });
+  if (sdkProbe) config.plugins.load = { paths: [pluginRoot] };
   writeConfig();
-  cli("plugins", "install", `npm-pack:${artifact}`, "--force", "--accept-capabilities");
+  if (!sdkProbe) cli("plugins", "install", `npm-pack:${artifact}`, "--force", "--accept-capabilities");
 
   assert.match(cli("tts-language-router", "download-model", "--help"), /Download and verify the optional lid-lite-608 model/u);
   const validate = () => assert.equal(JSON.parse(cli("config", "validate", "--json")).valid, true);
@@ -44,8 +66,10 @@ try {
   const inspect = (...args) => JSON.parse(cli("plugins", "inspect", PLUGIN_ID, "--json", ...args));
   const cold = inspect();
   assert.equal(cold.plugin.id, PLUGIN_ID);
-  assert.equal(cold.install.artifactKind, "npm-pack");
-  assert.equal(cold.install.sourcePath, artifact);
+  if (!sdkProbe) {
+    assert.equal(cold.install.artifactKind, "npm-pack");
+    assert.equal(cold.install.sourcePath, artifact);
+  }
 
   const verifyRuntime = (hooks) => {
     const report = inspect("--runtime");
@@ -89,7 +113,7 @@ try {
   verifyRuntime(["before_prompt_build"]);
   assert.equal(JSON.parse(readFileSync(paths.config, "utf8")).tts.provider, "openai");
 
-  console.log(`Verified ${packed.filename} with npm and OpenClaw ${version}: managed install, configuration, speech provider and optional hook.`);
+  console.log(`Verified ${packed.filename} on OpenClaw ${version}: ${sdkProbe ? "SDK/runtime probe (no package-admission claim)" : "managed install"}, configuration, speech provider and optional hook.`);
 } finally {
   rmSync(workspace, { recursive: true, force: true });
 }

@@ -1,0 +1,43 @@
+name: OpenClaw host
+
+on:
+  workflow_call:
+    inputs:
+      host:
+        type: string
+        required: true
+      node:
+        type: number
+        default: 24
+      probe-unadmitted:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: OpenClaw ${{ inputs.host }} on Node ${{ inputs.node }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ inputs.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Verify the packed plugin on the selected host
+        shell: bash
+        env:
+          HOST: ${{ inputs.host }}
+          PROBE: ${{ inputs.probe-unadmitted }}
+        run: |
+          args=("$HOST")
+          if [[ "$PROBE" == true ]]; then args+=(--probe-unadmitted); fi
+          node scripts/verify-modern-host.mjs "${args[@]}" | tee "$RUNNER_TEMP/host-smoke.log"
+          cat "$RUNNER_TEMP/host-smoke.log" >> "$GITHUB_STEP_SUMMARY"
