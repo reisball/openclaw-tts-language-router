@@ -83,7 +83,7 @@
     "openclaw": "2026.9.1-beta.1",
     "semver": "7.8.5",
     "typescript": "^5.9.3",
-    "typescript-eslint": "^8.46.2",
+    "typescript-eslint": "^8.76.0",
     "vitest": "^4.0.14",
     "yaml": "2.9.0"
   },
