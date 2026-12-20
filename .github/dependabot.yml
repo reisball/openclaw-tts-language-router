@@ -18,3 +18,9 @@ updates:
     ignore:
       # Compatibility declarations and the legacy SDK test pin change deliberately.
       - dependency-name: openclaw
+      # Compiler majors require a compatible typescript-eslint toolchain.
+      - dependency-name: typescript
+        update-types: ['version-update:semver-major']
+      # Vitest 5 excludes our supported/tested Node 25 line.
+      - dependency-name: vitest
+        update-types: ['version-update:semver-major']
