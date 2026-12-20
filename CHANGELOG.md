@@ -1,13 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.2.1
 
-- Add daily OpenClaw compatibility checks, documentation validation and a separate real-model CI test.
-
-- Exclude host labels and separate captions from transcript language detection.
-- Send only the configured standard `voice` field in speech requests.
-- Allow slow model downloads while still timing out stalled connections.
-- Correct the update guide and document optional model cleanup.
+- Improve transcript language detection by ignoring host labels and separate captions.
+- Fix speech requests rejected by strict OpenAI-compatible backends.
+- Allow slow lid-lite model downloads while still timing out stalled connections.
+- Correct update and model-cleanup instructions; expand automated compatibility checks.
 
 ## 0.2.0
 

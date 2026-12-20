@@ -21,7 +21,7 @@ git clone https://github.com/reisball/openclaw-tts-language-router.git
 cd openclaw-tts-language-router
 npm ci
 npm pack
-openclaw plugins install npm-pack:"$PWD/openclaw-tts-language-router-0.2.0.tgz" --force --accept-capabilities
+openclaw plugins install npm-pack:"$PWD/openclaw-tts-language-router-0.2.1.tgz" --force --accept-capabilities
 ```
 
 Review the source and capabilities first. `--force` confirms the non-ClawHub
