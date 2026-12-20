@@ -74,7 +74,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.0",
-    "@types/node": "^24.10.0",
+    "@types/node": "^26.6.12",
     "@types/semver": "7.7.1",
     "entities": "8.0.0",
     "eslint": "^9.39.0",
