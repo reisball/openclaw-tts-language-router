@@ -11,6 +11,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    groups:
+      development-tools:
+        dependency-type: development
+        patterns: ['*']
     ignore:
       # Compatibility declarations and the legacy SDK test pin change deliberately.
       - dependency-name: openclaw
