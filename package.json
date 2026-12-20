@@ -76,7 +76,7 @@
     "@eslint/js": "^9.39.0",
     "@types/node": "^24.10.0",
     "@types/semver": "7.7.1",
-    "entities": "8.0.0",
+    "entities": "9.0.0",
     "eslint": "^9.39.0",
     "github-slugger": "2.0.0",
     "marked": "18.4.2",
